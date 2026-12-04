@@ -35,6 +35,7 @@ import { cn } from "@/lib/utils";
 type NavItem = {
   href: string;
   label: string;
+  shortLabel: string;
   icon: typeof LayoutDashboard;
   roles: RoleId[];
   badge?: string;
@@ -50,15 +51,15 @@ export function PortalSidebar() {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const navItems: NavItem[] = [
-    { href: "/portal", label: t.portal.sidebar.overview, icon: LayoutDashboard, roles: ["guest", "student", "sensei", "admin"] },
-    { href: "/portal/profile", label: t.portal.sidebar.profile, icon: UserCheck, roles: ["guest", "student", "sensei", "admin"] },
-    { href: "/portal/users", label: t.portal.sidebar.users, icon: Users2, roles: ["admin"] },
-    { href: "/portal/tests", label: t.portal.sidebar.tests, icon: GraduationCap, roles: ["student", "sensei", "admin"] },
-    { href: "/portal/gradebook", label: t.portal.sidebar.gradebook, icon: BarChart3, roles: ["sensei", "admin", "student"] },
-    { href: "/portal/assignments", label: t.portal.sidebar.assignments, icon: FileCheck2, roles: ["student", "sensei", "admin"] },
-    { href: "/portal/materials", label: t.portal.sidebar.materials, icon: BookOpen, roles: ["student", "sensei", "admin"] },
-    { href: "/portal/classes", label: t.portal.sidebar.classes, icon: CalendarDays, roles: ["student", "sensei", "admin"] },
-    { href: "/portal/leads", label: t.portal.sidebar.leads, icon: Users2, roles: ["admin"] },
+    { href: "/portal", label: t.portal.sidebar.overview, shortLabel: tr("Tổng quan", "Home", "ホーム"), icon: LayoutDashboard, roles: ["guest", "student", "sensei", "admin"] },
+    { href: "/portal/profile", label: t.portal.sidebar.profile, shortLabel: tr("Hồ sơ", "Profile", "設定"), icon: UserCheck, roles: ["guest", "student", "sensei", "admin"] },
+    { href: "/portal/users", label: t.portal.sidebar.users, shortLabel: tr("Thành viên", "Users", "管理"), icon: Users2, roles: ["admin"] },
+    { href: "/portal/tests", label: t.portal.sidebar.tests, shortLabel: tr("Đề thi", "Exams", "試験"), icon: GraduationCap, roles: ["student", "sensei", "admin"] },
+    { href: "/portal/gradebook", label: t.portal.sidebar.gradebook, shortLabel: tr("Sổ điểm", "Grades", "成績"), icon: BarChart3, roles: ["sensei", "admin", "student"] },
+    { href: "/portal/assignments", label: t.portal.sidebar.assignments, shortLabel: tr("Bài tập", "Tasks", "課題"), icon: FileCheck2, roles: ["student", "sensei", "admin"] },
+    { href: "/portal/materials", label: t.portal.sidebar.materials, shortLabel: tr("Học liệu", "Docs", "教材"), icon: BookOpen, roles: ["student", "sensei", "admin"] },
+    { href: "/portal/classes", label: t.portal.sidebar.classes, shortLabel: tr("Lớp học", "Classes", "クラス"), icon: CalendarDays, roles: ["student", "sensei", "admin"] },
+    { href: "/portal/leads", label: t.portal.sidebar.leads, shortLabel: tr("Tư vấn", "Leads", "相談"), icon: Users2, roles: ["admin"] },
   ];
 
   const handleConfirmLogout = async () => {
@@ -311,6 +312,7 @@ export function PortalSidebar() {
                 <li key={item.href} className="min-w-0 flex-1">
                   <Link
                     href={item.href}
+                    aria-label={item.label}
                     className={cn(
                       "flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-xs font-bold transition-colors",
                       active
@@ -319,7 +321,7 @@ export function PortalSidebar() {
                     )}
                   >
                     <Icon className="size-4 shrink-0" />
-                    <span className="max-w-full truncate">{item.label}</span>
+                    <span className="max-w-full truncate">{item.shortLabel}</span>
                   </Link>
                 </li>
               );
