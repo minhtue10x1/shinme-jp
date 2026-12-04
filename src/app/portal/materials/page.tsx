@@ -414,7 +414,7 @@ export default function MaterialsPage() {
         </div>
 
         {/* Search Input */}
-        <div className="relative min-w-[14rem] flex-1 sm:max-w-xs">
+        <div className="relative w-full sm:min-w-[14rem] sm:flex-1 sm:max-w-xs">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-shinme-muted" />
           <input
             type="text"

@@ -190,7 +190,7 @@ export default function TestsHubPage() {
           )}
         </div>
 
-        <div className="relative min-w-[14rem] flex-1 sm:max-w-xs">
+        <div className="relative w-full sm:min-w-[14rem] sm:flex-1 sm:max-w-xs">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-shinme-muted" />
           <input
             type="text"
@@ -203,7 +203,7 @@ export default function TestsHubPage() {
       </div>
 
       {/* Mondai Format Highlights Banner */}
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-2xl border border-shinme-border bg-shinme-surface p-4 shadow-[var(--shadow-card)]">
           <div className="flex items-center gap-2 text-xs font-black text-shinme-primary">
             <Layers className="size-4" /> {tr("Trắc nghiệm Goi / Bunpou", "Goi / Bunpou Choice", "語彙・文法 選択問題")}
@@ -397,11 +397,11 @@ export default function TestsHubPage() {
                   </div>
 
                   {/* Right Column Action */}
-                  <div className="flex flex-col items-end gap-3 min-w-[200px]">
+                  <div className="flex w-full flex-col items-stretch gap-3 sm:w-auto sm:min-w-[200px] sm:items-end">
                     {role === "student" ? (
                       <>
                         {bestAttempt ? (
-                          <div className="rounded-2xl bg-shinme-leaf-faint px-4 py-2.5 text-right border border-shinme-accent/40">
+                          <div className="rounded-2xl border border-shinme-accent/40 bg-shinme-leaf-faint px-4 py-2.5 text-left sm:text-right">
                             <span className="inline-flex items-center gap-1 text-xs font-black text-shinme-primary">
                               <CheckCircle2 className="size-3.5" /> {tr(`Đã làm (${myAttempts.length} lượt)`, `Done (${myAttempts.length} attempts)`, `受験済み（${myAttempts.length}回）`)}
                             </span>
@@ -410,10 +410,10 @@ export default function TestsHubPage() {
                             </p>
                           </div>
                         ) : (
-                          <Badge tone="warn">{tr("Chưa làm bài", "Not submitted", "未受験")}</Badge>
+                          <Badge tone="warn" className="self-start sm:self-end">{tr("Chưa làm bài", "Not submitted", "未受験")}</Badge>
                         )}
 
-                        <div className="flex flex-wrap justify-end gap-2">
+                        <div className="flex flex-wrap gap-2 sm:justify-end">
                           {bestAttempt && (
                             <Button asChild variant="outline" size="md">
                               <Link href={`/portal/tests/${test.id}/take?mode=review`}>

@@ -291,7 +291,7 @@ function StudentDashboard() {
       </div>
 
       {/* Progress Cards */}
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
         <div className="rounded-2xl border border-shinme-border bg-shinme-surface p-5 shadow-[var(--shadow-card)]">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wider text-shinme-muted">
@@ -440,7 +440,7 @@ function SenseiDashboard() {
       <ClassSelector />
 
       {/* Class KPI Row */}
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
         <div className="rounded-2xl border border-shinme-border bg-shinme-surface p-5 shadow-[var(--shadow-card)]">
           <p className="text-xs font-bold uppercase tracking-wider text-shinme-muted">{tr("Sĩ số lớp hiện tại", "Current Class Size", "現在のクラス人数")}</p>
           <p className="tabular mt-2 text-3xl font-black text-shinme-primary">{classStudents.length}</p>
@@ -522,7 +522,7 @@ function AdminDashboard() {
       <ClassSelector />
 
       {/* Center KPIs */}
-      <div className="grid gap-4 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
         <div className="rounded-2xl border border-shinme-border bg-shinme-surface p-5 shadow-[var(--shadow-card)]">
           <p className="text-xs font-bold uppercase tracking-wider text-shinme-muted">{tr("Học viên chính thức", "Enrolled Students", "正規受講生")}</p>
           <p className="tabular mt-2 text-3xl font-black text-shinme-primary">{totalStudents}</p>

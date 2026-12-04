@@ -767,7 +767,7 @@ export default function AssignmentsPage() {
           )}
 
           {/* Search Box */}
-          <div className="relative min-w-[220px]">
+          <div className="relative w-full sm:w-auto sm:min-w-[220px]">
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-shinme-muted" />
             <input
               type="text"
@@ -828,8 +828,8 @@ export default function AssignmentsPage() {
                 key={item.id}
                 className="rounded-2xl border border-shinme-border bg-shinme-surface p-5 shadow-[var(--shadow-card)] transition-shadow hover:shadow-[var(--shadow-lift)]"
               >
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="space-y-1.5 flex-1 min-w-[280px]">
+                <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:flex-wrap">
+                  <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-xs font-black text-shinme-primary bg-shinme-leaf px-2 py-0.5 rounded">
                         {item.code}

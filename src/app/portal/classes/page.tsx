@@ -508,7 +508,7 @@ export default function ClassesPage() {
           </DialogDescription>
 
           <form onSubmit={handleSaveClass} className="mt-4 space-y-4">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-bold text-shinme-ink">
                   {tr("Mã lớp *", "Class Code *", "クラスコード *")}
@@ -556,7 +556,7 @@ export default function ClassesPage() {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-bold text-shinme-ink">
                   {tr("Sensei phụ trách *", "Assigned Sensei *", "担当講師 *")}
@@ -586,7 +586,7 @@ export default function ClassesPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-bold text-shinme-ink">
                   {tr("Lịch học trong tuần", "Weekly Schedule", "曜日スケジュール")}

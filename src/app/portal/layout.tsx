@@ -11,12 +11,12 @@ export const metadata: Metadata = {
 export default function PortalLayout({ children }: { children: ReactNode }) {
   return (
     <PortalAuthGuard>
-      <div className="flex min-h-screen flex-col bg-shinme-bg">
-        <div className="flex flex-1">
+      <div className="flex min-h-dvh flex-col bg-shinme-bg">
+        <div className="flex flex-1 flex-col lg:flex-row">
           <Suspense fallback={<aside className="hidden w-[var(--sidebar-w)] bg-shinme-primary-deep lg:block" />}>
             <PortalSidebar />
           </Suspense>
-          <main className="flex-1 overflow-x-hidden p-5 sm:p-8 lg:p-10">
+          <main className="min-w-0 flex-1 overflow-x-hidden px-4 py-5 pb-24 sm:p-8 lg:p-10 lg:pb-10">
             <PortalRouteGuard>{children}</PortalRouteGuard>
           </main>
         </div>

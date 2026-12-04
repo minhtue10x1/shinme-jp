@@ -1714,7 +1714,7 @@ export function TestTakeClient({
                       return (
                         <div
                           key={slotIdx}
-                          className={`inline-flex min-h-11 min-w-28 items-center justify-center gap-1.5 rounded-xl border-2 px-3.5 py-1.5 text-sm font-bold transition ${
+                          className={`inline-flex min-h-11 min-w-[5.5rem] items-center justify-center gap-1.5 rounded-xl border-2 px-3 py-1.5 text-sm font-bold transition sm:min-w-28 sm:px-3.5 ${
                             isStar
                               ? "border-amber-500 bg-amber-100/90 text-amber-950 shadow-2xs"
                               : "border-dashed border-slate-300 bg-slate-50 text-slate-700"

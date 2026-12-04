@@ -92,20 +92,57 @@ export function PortalSidebar() {
     setMobileOpen(false);
   }, [pathname, role]);
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [mobileOpen]);
+
   const visible = navItems.filter((item) => item.roles.includes(role));
+  const isExamFocusRoute = pathname.includes("/portal/tests/") && pathname.endsWith("/take");
+
+  // Top 4 quick tabs for mobile bottom navigation bar
+  const mobileBottomHrefs =
+    role === "admin"
+      ? ["/portal", "/portal/users", "/portal/tests", "/portal/classes"]
+      : role === "guest"
+        ? ["/portal", "/portal/profile"]
+        : ["/portal", "/portal/tests", "/portal/assignments", "/portal/materials"];
+  const mobileBottomItems = mobileBottomHrefs
+    .map((href) => visible.find((item) => item.href === href))
+    .filter((item): item is NavItem => Boolean(item));
 
   const roleBadge =
     role === "admin"
-      ? { label: t.portal.sidebar.roleAdmin, cls: "bg-shinme-warn-soft text-[#8a5a12]" }
+      ? {
+          label: t.portal.sidebar.roleAdmin,
+          cls: "bg-shinme-warn-soft text-[#8a5a12]",
+          mobileCls: "bg-shinme-warn-soft text-[#8a5a12]",
+        }
       : role === "sensei"
-        ? { label: t.portal.sidebar.roleSensei, cls: "bg-shinme-leaf text-shinme-primary" }
+        ? {
+            label: t.portal.sidebar.roleSensei,
+            cls: "bg-shinme-leaf text-shinme-primary",
+            mobileCls: "bg-shinme-leaf text-shinme-primary",
+          }
         : role === "guest"
-          ? { label: t.portal.sidebar.roleGuest, cls: "bg-amber-100 text-amber-800" }
-          : { label: t.portal.sidebar.roleStudent, cls: "bg-shinme-surface/15 text-white" };
+          ? {
+              label: t.portal.sidebar.roleGuest,
+              cls: "bg-amber-100 text-amber-800",
+              mobileCls: "bg-amber-100 text-amber-800",
+            }
+          : {
+              label: t.portal.sidebar.roleStudent,
+              cls: "bg-shinme-surface/15 text-white",
+              mobileCls: "bg-shinme-leaf text-shinme-primary",
+            };
 
-  const sidebarContent = (
+  const renderSidebarContent = (isDrawer: boolean) => (
     <div className="flex h-full flex-col bg-shinme-primary-deep text-white">
-      <div className="border-b border-white/10 p-5">
+      <div className={cn("border-b border-white/10 p-5", isDrawer && "pr-14")}>
         <div className="flex items-center justify-between gap-2">
           <Link
             href="/"
@@ -118,7 +155,7 @@ export function PortalSidebar() {
           >
             <ShinmeWordmark subtitle={t.portal.sidebar.brandSub} />
           </Link>
-          <LanguageToggle variant="sidebar" />
+          {!isDrawer && <LanguageToggle variant="sidebar" />}
         </div>
 
         {/* Current user tile */}
@@ -134,7 +171,7 @@ export function PortalSidebar() {
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
               <p className="truncate text-sm font-black">{user.name}</p>
-              <span className={cn("rounded px-1.5 py-px text-xs font-black uppercase", roleBadge.cls)}>
+              <span className={cn("shrink-0 rounded px-1.5 py-px text-xs font-black uppercase", roleBadge.cls)}>
                 {roleBadge.label}
               </span>
             </div>
@@ -212,26 +249,30 @@ export function PortalSidebar() {
 
   return (
     <>
-      {/* Mobile top bar */}
-      <div className="flex items-center justify-between border-b border-shinme-border bg-shinme-surface px-4 py-3 lg:hidden">
-        <button
-          type="button"
-          onClick={() => setMobileOpen(true)}
-          aria-label={tr("Mở menu LMS", "Open LMS menu", "LMSメニューを開く")}
-          className="grid size-10 place-items-center rounded-xl border border-shinme-border text-shinme-primary hover:bg-shinme-leaf"
-        >
-          <Menu className="size-5" />
-        </button>
-        <Link href="/" className="text-base font-black text-shinme-primary">
-          Shinme LMS
-        </Link>
-        <div className="flex items-center gap-2">
-          <LanguageToggle variant="compact" />
-          <span className={cn("rounded-full px-2 py-0.5 text-xs font-bold", roleBadge.cls)}>{roleBadge.label}</span>
+      {/* Sticky Mobile Top Bar */}
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-shinme-border bg-shinme-surface/95 px-3.5 py-2.5 backdrop-blur-md lg:hidden">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            aria-label={tr("Mở menu LMS", "Open LMS menu", "LMSメニューを開く")}
+            className="grid size-10 shrink-0 place-items-center rounded-xl border border-shinme-border bg-white text-shinme-primary transition-colors hover:bg-shinme-leaf"
+          >
+            <Menu className="size-5" />
+          </button>
+          <Link href="/portal" className="truncate text-base font-black text-shinme-primary">
+            Shinme LMS
+          </Link>
         </div>
-      </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <LanguageToggle variant="compact" />
+          <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-extrabold", roleBadge.mobileCls)}>
+            {roleBadge.label}
+          </span>
+        </div>
+      </header>
 
-      {/* Mobile drawer */}
+      {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
@@ -239,23 +280,67 @@ export function PortalSidebar() {
             onClick={() => setMobileOpen(false)}
             aria-hidden
           />
-          <div className="relative z-10 w-72 max-w-[80vw]">
+          <div className="relative z-10 h-dvh w-[82vw] max-w-[300px] shadow-2xl">
             <button
               type="button"
               onClick={() => setMobileOpen(false)}
               aria-label={tr("Đóng menu", "Close menu", "メニューを閉じる")}
-              className="absolute right-3 top-3 grid size-9 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20"
+              className="absolute right-3 top-4 z-20 grid size-9 place-items-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25"
             >
               <X className="size-4" />
             </button>
-            {sidebarContent}
+            {renderSidebarContent(true)}
           </div>
         </div>
       )}
 
-      {/* Desktop sidebar */}
+      {/* Mobile Bottom Navigation Bar (hidden during focused JLPT exam taking) */}
+      {!isExamFocusRoute && (
+        <nav
+          aria-label={tr("Điều hướng nhanh di động", "Mobile quick navigation", "モバイルナビゲーション")}
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-shinme-border bg-shinme-surface/95 px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(19,94,54,0.08)] backdrop-blur-md lg:hidden"
+        >
+          <ul className="flex items-center justify-around gap-0.5">
+            {mobileBottomItems.map((item) => {
+              const active =
+                item.href === "/portal"
+                  ? pathname === "/portal"
+                  : pathname === item.href || pathname.startsWith(`${item.href}/`);
+              const Icon = item.icon;
+              return (
+                <li key={item.href} className="min-w-0 flex-1">
+                  <Link
+                    href={item.href}
+                    className={cn(
+                      "flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-xs font-bold transition-colors",
+                      active
+                        ? "bg-shinme-leaf text-shinme-primary"
+                        : "text-shinme-muted hover:text-shinme-ink"
+                    )}
+                  >
+                    <Icon className="size-4 shrink-0" />
+                    <span className="max-w-full truncate">{item.label}</span>
+                  </Link>
+                </li>
+              );
+            })}
+            <li className="min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={() => setMobileOpen(true)}
+                className="flex min-h-[44px] w-full flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-xs font-bold text-shinme-muted transition-colors hover:text-shinme-ink"
+              >
+                <Menu className="size-4 shrink-0" />
+                <span className="max-w-full truncate">{tr("Thêm", "More", "メニュー")}</span>
+              </button>
+            </li>
+          </ul>
+        </nav>
+      )}
+
+      {/* Desktop Sidebar */}
       <aside aria-label={tr("Thanh điều hướng LMS", "LMS Sidebar", "LMSサイドバー")} className="hidden w-[var(--sidebar-w)] shrink-0 lg:block">
-        <div className="sticky top-0 h-screen">{sidebarContent}</div>
+        <div className="sticky top-0 h-screen">{renderSidebarContent(false)}</div>
       </aside>
 
       {/* Logout Confirmation Dialog */}
