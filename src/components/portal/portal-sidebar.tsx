@@ -324,16 +324,6 @@ export function PortalSidebar() {
                 </li>
               );
             })}
-            <li className="min-w-0 flex-1">
-              <button
-                type="button"
-                onClick={() => setMobileOpen(true)}
-                className="flex min-h-[44px] w-full flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-xs font-bold text-shinme-muted transition-colors hover:text-shinme-ink"
-              >
-                <Menu className="size-4 shrink-0" />
-                <span className="max-w-full truncate">{tr("Thêm", "More", "メニュー")}</span>
-              </button>
-            </li>
           </ul>
         </nav>
       )}
