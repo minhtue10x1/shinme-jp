@@ -4,6 +4,33 @@ export type MondaiType = "standard" | "star" | "dokkai" | "choukai";
 
 export type ExamSectionId = "goi" | "bunpou_dokkai" | "choukai";
 
+export type ExamSectionTimers = Record<ExamSectionId, number>; // minutes per section
+
+/**
+ * Official JLPT section time limits (minutes) by level:
+ * - N5: Goi 20m + Bunpou/Dokkai 40m + Choukai 30m = 90m
+ * - N4: Goi 25m + Bunpou/Dokkai 55m + Choukai 35m = 115m
+ * - N3: Goi 30m + Bunpou/Dokkai 70m + Choukai 40m = 140m
+ * - N2: Goi 35m + Bunpou/Dokkai 70m (=105m) + Choukai 50m = 155m
+ * - N1: Goi 35m + Bunpou/Dokkai 75m (=110m) + Choukai 55m = 165m
+ */
+export const JLPT_OFFICIAL_TIMERS: Record<
+  "N5" | "N4" | "N3" | "N2" | "N1" | "KAIWA",
+  ExamSectionTimers
+> = {
+  N5: { goi: 20, bunpou_dokkai: 40, choukai: 30 },
+  N4: { goi: 25, bunpou_dokkai: 55, choukai: 35 },
+  N3: { goi: 30, bunpou_dokkai: 70, choukai: 40 },
+  N2: { goi: 35, bunpou_dokkai: 70, choukai: 50 },
+  N1: { goi: 35, bunpou_dokkai: 75, choukai: 55 },
+  KAIWA: { goi: 15, bunpou_dokkai: 20, choukai: 20 },
+};
+
+export function getOfficialTimersForLevel(level?: string): ExamSectionTimers {
+  const key = (level || "N3").toUpperCase() as keyof typeof JLPT_OFFICIAL_TIMERS;
+  return { ...(JLPT_OFFICIAL_TIMERS[key] || JLPT_OFFICIAL_TIMERS.N3) };
+}
+
 export const EXAM_SECTION_META: Record<
   ExamSectionId,
   { id: ExamSectionId; order: number; labelJa: string; labelVi: string; labelEn: string; shortLabel: string }
@@ -160,6 +187,13 @@ export type JLPTTest = {
   className: string;
   level: "N5" | "N4" | "N3" | "N2" | "N1" | "KAIWA";
   durationMinutes: number;
+  /** Per-section time limits in minutes (official JLPT presets by level) */
+  sectionTimers?: ExamSectionTimers;
+  /** Full-length JLPT Choukai audio file for the Listening section */
+  choukaiAudioUrl?: string;
+  choukaiAudioPath?: string;
+  choukaiAudioName?: string;
+  choukaiAudioDurationSec?: number;
   deadline: string;
   maxAttempts: number; // 0 = unlimited
   passScore: number;

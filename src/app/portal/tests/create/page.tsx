@@ -25,6 +25,9 @@ import {
   Loader2,
   X,
   ClipboardList,
+  Clock,
+  Upload,
+  Volume2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { FuriganaText } from "@/components/furigana-text";
@@ -37,15 +40,18 @@ import {
   getTestAnswerKey,
   saveTestDoc,
   uploadExamPosterImage,
+  uploadExamChoukaiAudio,
 } from "@/lib/db/services";
 import { compressPosterImage } from "@/lib/image-utils";
 import type { ClassDoc } from "@/lib/db/schema";
 import {
   saveTest,
   EXAM_SECTION_META,
+  getOfficialTimersForLevel,
   buildQuestionNumberMap,
   inferQuestionSection,
   type ExamSectionId,
+  type ExamSectionTimers,
   type MondaiType,
   type AudioPlayLimit,
   type TestQuestion,
@@ -205,7 +211,12 @@ function SenseiTestCreateContent() {
     getClasses().then((res) => {
       if (res && res.length > 0) {
         setClasses(res);
-        if (!editId) setClassId(res[0].id);
+        if (!editId) {
+          setClassId(res[0].id);
+          const timers = getOfficialTimersForLevel(res[0].level);
+          setSectionTimers(timers);
+          setDurationMinutes(timers.goi + timers.bunpou_dokkai + timers.choukai);
+        }
       }
     }).catch(console.error);
   }, [editId]);
@@ -219,11 +230,124 @@ function SenseiTestCreateContent() {
   );
   const [code, setCode] = useState("N3-TEST-03");
   const [classId, setClassId] = useState("cls-n3-246");
-  const [durationMinutes, setDurationMinutes] = useState(25);
+  const [sectionTimers, setSectionTimers] = useState<ExamSectionTimers>(() =>
+    getOfficialTimersForLevel("N3")
+  );
+  const [durationMinutes, setDurationMinutes] = useState(140);
   const [deadline, setDeadline] = useState("2026-11-22T23:59");
   const [maxAttempts, setMaxAttempts] = useState(2);
   const [passScore, setPassScore] = useState(60);
   const [shuffleQuestions, setShuffleQuestions] = useState(false);
+
+  // Full-length JLPT Choukai audio track state
+  const [choukaiAudioUrl, setChoukaiAudioUrl] = useState("");
+  const [choukaiAudioPath, setChoukaiAudioPath] = useState("");
+  const [choukaiAudioName, setChoukaiAudioName] = useState("");
+  const [choukaiAudioDurationSec, setChoukaiAudioDurationSec] = useState<number>(0);
+  const [isUploadingAudio, setIsUploadingAudio] = useState(false);
+  const [audioUploadPercent, setAudioUploadPercent] = useState(0);
+
+  const activeClassLevel = classes.find((c) => c.id === classId)?.level || "N3";
+
+  const handleClassChange = (nextClassId: string) => {
+    setClassId(nextClassId);
+    const cls = classes.find((c) => c.id === nextClassId);
+    if (cls && !isEditing) {
+      const timers = getOfficialTimersForLevel(cls.level);
+      setSectionTimers(timers);
+      setDurationMinutes(timers.goi + timers.bunpou_dokkai + timers.choukai);
+    }
+  };
+
+  const handleUpdateSectionTimer = (sec: ExamSectionId, minutes: number) => {
+    const safeMin = Math.max(1, Math.min(180, Math.round(minutes || 1)));
+    setSectionTimers((prev) => {
+      const next = { ...prev, [sec]: safeMin };
+      setDurationMinutes(next.goi + next.bunpou_dokkai + next.choukai);
+      return next;
+    });
+  };
+
+  const handleApplyOfficialJLPT = () => {
+    const timers = getOfficialTimersForLevel(activeClassLevel);
+    setSectionTimers(timers);
+    setDurationMinutes(timers.goi + timers.bunpou_dokkai + timers.choukai);
+    toast.success(
+      tr(
+        `Đã áp dụng chuẩn thời gian JLPT ${activeClassLevel} (${timers.goi}p + ${timers.bunpou_dokkai}p + ${timers.choukai}p)!`,
+        `Applied official JLPT ${activeClassLevel} timers (${timers.goi}m + ${timers.bunpou_dokkai}m + ${timers.choukai}m)!`,
+        `JLPT ${activeClassLevel} の公式試験時間（${timers.goi}分＋${timers.bunpou_dokkai}分＋${timers.choukai}分）を適用しました！`
+      )
+    );
+  };
+
+  const handleUploadChoukaiAudio = async (file: File) => {
+    const MAX_AUDIO_BYTES = 100 * 1024 * 1024; // 100MB (matches storage.rules)
+    if (file.size > MAX_AUDIO_BYTES) {
+      toast.error(
+        tr(
+          "File nghe vượt quá giới hạn 100MB. Vui lòng nén MP3 (64–128kbps) hoặc dán link trực tiếp.",
+          "Audio file exceeds 100MB limit. Please compress MP3 or paste a direct link.",
+          "音声ファイルが100MBの上限を超えています。圧縮するか直接リンクを貼り付けてください。"
+        )
+      );
+      return;
+    }
+
+    // Detect exact track duration in browser
+    const detectedSec = await new Promise<number>((resolve) => {
+      try {
+        const objUrl = URL.createObjectURL(file);
+        const audio = new Audio();
+        audio.preload = "metadata";
+        audio.onloadedmetadata = () => {
+          const sec = Number.isFinite(audio.duration) ? Math.round(audio.duration) : 0;
+          URL.revokeObjectURL(objUrl);
+          resolve(sec);
+        };
+        audio.onerror = () => {
+          URL.revokeObjectURL(objUrl);
+          resolve(0);
+        };
+        audio.src = objUrl;
+      } catch {
+        resolve(0);
+      }
+    });
+
+    try {
+      setIsUploadingAudio(true);
+      setAudioUploadPercent(5);
+      const uploaded = await uploadExamChoukaiAudio(file, (pct) => setAudioUploadPercent(pct));
+      setChoukaiAudioUrl(uploaded.url);
+      setChoukaiAudioPath(uploaded.path);
+      setChoukaiAudioName(uploaded.name);
+      if (detectedSec > 0) {
+        setChoukaiAudioDurationSec(detectedSec);
+        const mins = Math.max(1, Math.ceil(detectedSec / 60));
+        handleUpdateSectionTimer("choukai", mins);
+      }
+      toast.success(
+        tr(
+          `Đã tải lên file nghe Choukai "${uploaded.name}" (${uploaded.sizeFormatted}) thành công!`,
+          `Uploaded Choukai audio "${uploaded.name}" (${uploaded.sizeFormatted})!`,
+          `聴解音声「${uploaded.name}」（${uploaded.sizeFormatted}）をアップロードしました！`
+        )
+      );
+    } catch (err) {
+      console.error("Upload Choukai audio error:", err);
+      toast.error(
+        tr(
+          "Không thể tải lên file nghe. Kiểm tra quyền Firebase Storage hoặc dán link audio trực tiếp.",
+          "Failed to upload audio. Check Firebase Storage rules or paste a direct audio URL.",
+          "音声をアップロードできませんでした。Firebase Storage権限を確認するかURLを貼り付けてください。"
+        )
+      );
+    } finally {
+      setIsUploadingAudio(false);
+      setAudioUploadPercent(0);
+    }
+  };
 
   // Questions State — pre-populated with 4 questions (1 of each Mondai type) so Sensei can inspect or save right away
   const [questions, setQuestions] = useState<TestQuestion[]>(() => [
@@ -284,6 +408,13 @@ function SenseiTestCreateContent() {
         setCode(existingTest.code || "");
         if (existingTest.classId) setClassId(existingTest.classId);
         setDurationMinutes(existingTest.durationMinutes || 25);
+        setSectionTimers(
+          existingTest.sectionTimers || getOfficialTimersForLevel(existingTest.level)
+        );
+        setChoukaiAudioUrl(existingTest.choukaiAudioUrl || "");
+        setChoukaiAudioPath(existingTest.choukaiAudioPath || "");
+        setChoukaiAudioName(existingTest.choukaiAudioName || "");
+        setChoukaiAudioDurationSec(existingTest.choukaiAudioDurationSec || 0);
         setDeadline(existingTest.deadline || "2026-11-22T23:59");
         setMaxAttempts(existingTest.maxAttempts ?? 0);
         setPassScore(existingTest.passScore ?? 60);
@@ -419,13 +550,67 @@ function SenseiTestCreateContent() {
     );
   };
 
-  const handleUpdateQuestion = (id: string, patch: Partial<TestQuestion>) => {
-    setQuestions((prev) =>
-      prev.map((q) => {
-        if (q.id !== id) return q;
-        return { ...q, ...patch };
-      })
+  const handleAddDokkaiGroup = (subCount: number) => {
+    const groupId = `passage-group-${Date.now().toString(36)}`;
+    const baseIdx = questions.length + 1;
+    const first = createTemplateQuestion("dokkai", baseIdx, { groupId, title: "", text: "" }, "1");
+    first.section = "bunpou_dokkai";
+    first.passageGroupId = groupId;
+    const batch: TestQuestion[] = [first];
+    for (let i = 1; i < subCount; i++) {
+      const child = createTemplateQuestion(
+        "dokkai",
+        baseIdx + i,
+        {
+          groupId,
+          title: first.passageTitle || "",
+          text: first.passageText || "",
+        },
+        String(i + 1)
+      );
+      child.section = "bunpou_dokkai";
+      child.passageGroupId = groupId;
+      batch.push(child);
+    }
+    setQuestions((prev) => [...prev, ...batch]);
+    setActiveSectionTab("bunpou_dokkai");
+    toast.success(
+      tr(
+        `Đã thêm 1 bài đọc chung (${subCount} câu hỏi con cùng mã nhóm ${groupId})!`,
+        `Added 1 shared reading passage (${subCount} linked sub-questions)!`,
+        `共通読解グループ（設問${subCount}問）を追加しました！`
+      )
     );
+  };
+
+  const handleUpdateQuestion = (id: string, patch: Partial<TestQuestion>) => {
+    setQuestions((prev) => {
+      const target = prev.find((item) => item.id === id);
+      const sharedGroupId =
+        target?.type === "dokkai" && target.passageGroupId && patch.passageGroupId === undefined
+          ? target.passageGroupId
+          : null;
+      const syncSharedPassage =
+        sharedGroupId &&
+        (patch.passageTitle !== undefined ||
+          patch.passageText !== undefined ||
+          patch.passageImageUrl !== undefined);
+
+      return prev.map((q) => {
+        if (q.id === id) {
+          return { ...q, ...patch };
+        }
+        if (syncSharedPassage && q.type === "dokkai" && q.passageGroupId === sharedGroupId) {
+          return {
+            ...q,
+            ...(patch.passageTitle !== undefined ? { passageTitle: patch.passageTitle } : {}),
+            ...(patch.passageText !== undefined ? { passageText: patch.passageText } : {}),
+            ...(patch.passageImageUrl !== undefined ? { passageImageUrl: patch.passageImageUrl } : {}),
+          };
+        }
+        return q;
+      });
+    });
   };
 
   const handleUpdateOption = (id: string, optIndex: number, val: string) => {
@@ -491,6 +676,8 @@ function SenseiTestCreateContent() {
       return;
     }
 
+    const computedTotalMinutes =
+      sectionTimers.goi + sectionTimers.bunpou_dokkai + sectionTimers.choukai;
     const newTest: JLPTTest = {
       id: draftTestIdRef.current,
       code: code.trim() || "N3-CUSTOM",
@@ -499,7 +686,12 @@ function SenseiTestCreateContent() {
       classId: targetClass.id,
       className: targetClass.name,
       level: targetClass.level as any,
-      durationMinutes: Number(durationMinutes) || 20,
+      durationMinutes: computedTotalMinutes || Number(durationMinutes) || 90,
+      sectionTimers,
+      ...(choukaiAudioUrl.trim() ? { choukaiAudioUrl: choukaiAudioUrl.trim() } : {}),
+      ...(choukaiAudioPath ? { choukaiAudioPath } : {}),
+      ...(choukaiAudioName ? { choukaiAudioName } : {}),
+      ...(choukaiAudioDurationSec > 0 ? { choukaiAudioDurationSec } : {}),
       deadline,
       maxAttempts: Number(maxAttempts) || 0,
       passScore: Number(passScore) || 60,
@@ -758,7 +950,7 @@ function SenseiTestCreateContent() {
               </label>
               <select
                 value={classId}
-                onChange={(e) => setClassId(e.target.value)}
+                onChange={(e) => handleClassChange(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-[#135E36] focus:outline-none"
               >
                 {classes.map((cls) => (
@@ -771,15 +963,13 @@ function SenseiTestCreateContent() {
 
             <div>
               <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                {tr("Thời gian làm bài (Phút) *", "Duration (Minutes) *", "制限時間（分） *")}
+                {tr("Tổng thời gian 3 phần (Phút)", "Total Duration (Minutes)", "合計制限時間（分）")}
               </label>
               <input
                 type="number"
-                min={5}
-                max={180}
-                value={durationMinutes}
-                onChange={(e) => setDurationMinutes(Number(e.target.value))}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 font-mono text-sm font-bold text-slate-900 focus:border-[#135E36] focus:outline-none"
+                readOnly
+                value={sectionTimers.goi + sectionTimers.bunpou_dokkai + sectionTimers.choukai}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 font-mono text-sm font-bold text-[#135E36] focus:outline-none"
               />
             </div>
 
@@ -825,6 +1015,159 @@ function SenseiTestCreateContent() {
                 />
               </div>
             </div>
+          </div>
+
+          {/* 3-SECTION OFFICIAL JLPT TIMERS */}
+          <div className="mt-5 rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Clock className="h-4 w-4 text-[#135E36]" />
+                <p className="text-xs font-extrabold text-[#135E36]">
+                  {tr(
+                    `Thời gian chuẩn JLPT 3 phần (Cấp độ ${activeClassLevel}) — Học viên chọn làm phần nào trước cũng được`,
+                    `Official 3-Section JLPT Timers (${activeClassLevel}) — Students can take sections in any order`,
+                    `JLPT 3パート公式試験時間（${activeClassLevel}）— 受験順序は自由選択`
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleApplyOfficialJLPT}
+                className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-xs font-bold text-[#135E36] hover:bg-emerald-50"
+              >
+                {tr(`Áp dụng chuẩn JLPT ${activeClassLevel}`, `Reset to JLPT ${activeClassLevel} Preset`, `JLPT ${activeClassLevel} 標準時間に戻す`)}
+              </button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {(["goi", "bunpou_dokkai", "choukai"] as const).map((sec) => (
+                <div key={sec} className="rounded-xl border border-slate-200 bg-white p-3">
+                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                    {EXAM_SECTION_META[sec].shortLabel}
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={1}
+                      max={180}
+                      value={sectionTimers[sec]}
+                      onChange={(e) => handleUpdateSectionTimer(sec, Number(e.target.value))}
+                      className="w-20 rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-sm font-bold text-[#135E36] focus:border-[#135E36] focus:outline-none"
+                    />
+                    <span className="text-xs font-semibold text-slate-500">
+                      {tr("phút", "min", "分")}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* FULL-LENGTH JLPT CHOUKAI AUDIO UPLOADER (SECTION 3) */}
+          <div className="mt-4 rounded-2xl border border-purple-200 bg-purple-50/40 p-4">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Headphones className="h-4 w-4 text-purple-700" />
+                <p className="text-xs font-extrabold text-purple-950">
+                  {tr(
+                    "File nghe hoàn chỉnh phần 3 — 聴解 (Choukai Full Audio Track)",
+                    "Full Listening Track for Section 3 — 聴解 (Choukai)",
+                    "パート3 聴解（Choukai）フル音声ファイル"
+                  )}
+                </p>
+              </div>
+              {choukaiAudioDurationSec > 0 && (
+                <span className="rounded-full bg-white px-2.5 py-0.5 font-mono text-xs font-bold text-purple-800">
+                  {tr("Thời lượng:", "Duration:", "再生時間:")}{" "}
+                  {Math.floor(choukaiAudioDurationSec / 60)}:{String(choukaiAudioDurationSec % 60).padStart(2, "0")}
+                </span>
+              )}
+            </div>
+            <p className="mb-3 text-xs text-purple-900/80">
+              {tr(
+                "Tải lên 1 file nghe hoàn chỉnh (MP3 / M4A / WAV, tối đa 100MB). Khi học viên bắt đầu phần Nghe, file sẽ phát liên tục đến hết và tự động chốt phần nghe / nộp bài chuẩn JLPT.",
+                "Upload 1 complete listening track (MP3 / M4A / WAV, up to 100MB). Once a student starts Listening, it plays continuously until the end and auto-submits.",
+                "完全な聴解音声（MP3 / M4A / WAV・最大100MB）を1つアップロードします。受講生が開始すると最後まで連続再生され、終了時に自動提出されます。"
+              )}
+            </p>
+
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-purple-300 bg-white px-4 py-2 text-xs font-extrabold text-purple-900 transition hover:bg-purple-100">
+                {isUploadingAudio ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Upload className="h-4 w-4" />
+                )}
+                {isUploadingAudio
+                  ? tr(`Đang tải lên (${audioUploadPercent}%)...`, `Uploading (${audioUploadPercent}%)...`, `アップロード中 (${audioUploadPercent}%)...`)
+                  : choukaiAudioUrl
+                    ? tr("Đổi file nghe (MP3/M4A/WAV)", "Replace Audio File", "音声ファイルを変更")
+                    : tr("Tải lên file nghe Choukai", "Upload Choukai Audio", "聴解音声をアップロード")}
+                <input
+                  type="file"
+                  accept="audio/*,.mp3,.m4a,.wav,.ogg"
+                  disabled={isUploadingAudio}
+                  onChange={(e) => {
+                    const picked = e.target.files?.[0];
+                    e.target.value = "";
+                    if (picked) handleUploadChoukaiAudio(picked);
+                  }}
+                  className="hidden"
+                />
+              </label>
+
+              <input
+                type="url"
+                value={choukaiAudioUrl}
+                onChange={(e) => setChoukaiAudioUrl(e.target.value)}
+                placeholder={tr("Hoặc dán link audio trực tiếp (https://...mp3)", "Or paste direct audio URL (https://...mp3)", "または直接音声URLを貼り付け (https://...mp3)")}
+                className="flex-1 rounded-xl border border-purple-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 focus:border-purple-500 focus:outline-none"
+              />
+
+              {choukaiAudioUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChoukaiAudioUrl("");
+                    setChoukaiAudioPath("");
+                    setChoukaiAudioName("");
+                    setChoukaiAudioDurationSec(0);
+                  }}
+                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  {tr("Gỡ file", "Remove", "削除")}
+                </button>
+              )}
+            </div>
+
+            {isUploadingAudio && (
+              <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-purple-200/70">
+                <div
+                  className="h-full rounded-full bg-purple-700 transition-all duration-300"
+                  style={{ width: `${audioUploadPercent}%` }}
+                />
+              </div>
+            )}
+
+            {choukaiAudioUrl && (
+              <div className="mt-3 rounded-xl border border-purple-200/80 bg-white p-3">
+                <div className="mb-1.5 flex items-center gap-2 text-xs font-bold text-purple-950">
+                  <Volume2 className="h-4 w-4 text-purple-700" />
+                  <span className="truncate">{choukaiAudioName || choukaiAudioUrl}</span>
+                </div>
+                <audio
+                  controls
+                  src={choukaiAudioUrl}
+                  onLoadedMetadata={(e) => {
+                    const d = e.currentTarget.duration;
+                    if (Number.isFinite(d) && d > 0 && choukaiAudioDurationSec === 0) {
+                      setChoukaiAudioDurationSec(Math.round(d));
+                    }
+                  }}
+                  className="h-9 w-full"
+                />
+              </div>
+            )}
           </div>
 
           {/* Shuffle Questions Toggle */}
@@ -918,21 +1261,39 @@ function SenseiTestCreateContent() {
               </div>
             </button>
 
-            <button
-              type="button"
-              onClick={() => handleAddQuestion("dokkai")}
-              className="flex items-start gap-3 rounded-xl border border-sky-200 bg-sky-50/60 p-3.5 text-left transition hover:bg-sky-50"
-            >
-              <FileText className="mt-0.5 h-5 w-5 shrink-0 text-sky-700" />
-              <div>
-                <p className="text-xs font-extrabold text-sky-900">
-                  {tr("+ Đọc hiểu (Dokkai)", "+ Reading (Dokkai)", "+ 読解問題")}
-                </p>
-                <p className="mt-0.5 text-xs text-slate-600">
-                  {tr("Đoạn văn dài + nhóm câu hỏi con", "Long passage + question group", "長文＋設問グループ")}
-                </p>
+            <div className="flex flex-col gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleAddQuestion("dokkai")}
+                className="flex flex-1 items-start gap-3 rounded-xl border border-sky-200 bg-sky-50/60 p-3.5 text-left transition hover:bg-sky-50"
+              >
+                <FileText className="mt-0.5 h-5 w-5 shrink-0 text-sky-700" />
+                <div>
+                  <p className="text-xs font-extrabold text-sky-900">
+                    {tr("+ Đọc hiểu (Dokkai)", "+ Reading (Dokkai)", "+ 読解問題")}
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    {tr("Đoạn văn dài + nhóm câu hỏi con", "Long passage + question group", "長文＋設問グループ")}
+                  </p>
+                </div>
+              </button>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleAddDokkaiGroup(3)}
+                  className="flex-1 rounded-lg border border-sky-200 bg-white px-2 py-1 text-xs font-bold text-sky-800 hover:bg-sky-50"
+                >
+                  {tr("+ Nhóm 3 câu (Trung/Trường văn)", "+ 3-Q Passage", "+ 3問長文")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAddDokkaiGroup(4)}
+                  className="rounded-lg border border-sky-200 bg-white px-2 py-1 text-xs font-bold text-sky-800 hover:bg-sky-50"
+                >
+                  {tr("+ 4 câu", "+ 4-Q", "+ 4問")}
+                </button>
               </div>
-            </button>
+            </div>
 
             <button
               type="button"
@@ -1205,18 +1566,25 @@ function SenseiTestCreateContent() {
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-extrabold text-sky-900">
                         {tr(
-                          "📖 Đoạn văn Đọc hiểu (Dokkai Passage — hiển thị cột bên trái khi thi)",
-                          "📖 Reading Passage (Dokkai — shown in left column during exam)",
-                          "📖 読解本文（試験中は左カラムに表示）"
+                          "📖 Đoạn văn Đọc hiểu chung (sửa ở 1 câu sẽ tự đồng bộ toàn bộ câu cùng mã nhóm)",
+                          "📖 Shared Reading Passage (edits auto-sync to all questions with the same Group ID)",
+                          "📖 共通読解本文（同じグループIDの全設問に自動同期されます）"
                         )}
                       </span>
-                      <span className="font-mono text-xs text-sky-700">
-                        {tr(
-                          `Mã nhóm bài đọc: ${q.passageGroupId || "passage-default"}`,
-                          `Passage Group ID: ${q.passageGroupId || "passage-default"}`,
-                          `読解グループID: ${q.passageGroupId || "passage-default"}`
-                        )}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-bold text-sky-800">
+                          {tr("Mã nhóm:", "Group ID:", "グループID:")}
+                        </span>
+                        <input
+                          type="text"
+                          value={q.passageGroupId || ""}
+                          onChange={(e) =>
+                            handleUpdateQuestion(q.id, { passageGroupId: e.target.value })
+                          }
+                          placeholder="passage-group-1"
+                          className="w-40 rounded-lg border border-sky-200 bg-white px-2 py-0.5 font-mono text-xs font-bold text-sky-900 focus:border-[#135E36] focus:outline-none"
+                        />
+                      </div>
                     </div>
 
                     <div className="grid gap-4 lg:grid-cols-2">

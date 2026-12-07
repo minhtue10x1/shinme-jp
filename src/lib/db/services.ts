@@ -176,6 +176,44 @@ export async function uploadExamPosterImage(blob: Blob, fileName = "poster"): Pr
   return getDownloadURL(posterRef);
 }
 
+/**
+ * Upload full-length JLPT Choukai audio track (MP3 / M4A / WAV, up to 100MB)
+ * to Firebase Storage (`exam-assets/audio/...`).
+ */
+export async function uploadExamChoukaiAudio(
+  file: File,
+  onProgress?: (percent: number) => void
+): Promise<{ url: string; path: string; name: string; sizeFormatted: string }> {
+  const sizeKb = file.size / 1024;
+  const sizeFormatted =
+    sizeKb > 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${Math.round(sizeKb)} KB`;
+  const cleanName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 60);
+  const path = `exam-assets/audio/${Date.now()}_${cleanName}`;
+  const audioRef = storageRef(storage, path);
+
+  const uploadTask = uploadBytesResumable(audioRef, file, {
+    contentType: file.type || "audio/mpeg",
+    cacheControl: "public, max-age=2592000",
+  });
+
+  return new Promise((resolve, reject) => {
+    uploadTask.on(
+      "state_changed",
+      (snapshot) => {
+        const percent = Math.round(
+          (snapshot.bytesTransferred / snapshot.totalBytes) * 100
+        );
+        if (onProgress) onProgress(percent);
+      },
+      (error) => reject(error),
+      async () => {
+        const url = await getDownloadURL(uploadTask.snapshot.ref);
+        resolve({ url, path, name: file.name, sizeFormatted });
+      }
+    );
+  });
+}
+
 /* =====================================================================
  * CLASSES SERVICE
  * ===================================================================== */

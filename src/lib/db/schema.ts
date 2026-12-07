@@ -55,6 +55,17 @@ export type JLPTTestDoc = {
   className: string;
   level: "N5" | "N4" | "N3" | "N2" | "N1" | "KAIWA";
   durationMinutes: number;
+  /** Per-section time limits in minutes (official JLPT presets by level) */
+  sectionTimers?: {
+    goi: number;
+    bunpou_dokkai: number;
+    choukai: number;
+  };
+  /** Full-length JLPT Choukai audio track for the entire Listening section */
+  choukaiAudioUrl?: string;
+  choukaiAudioPath?: string;
+  choukaiAudioName?: string;
+  choukaiAudioDurationSec?: number;
   deadline: string;
   maxAttempts: number;
   passScore: number;

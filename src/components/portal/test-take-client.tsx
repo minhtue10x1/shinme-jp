@@ -47,9 +47,11 @@ import {
   subscribeTests,
   saveAttempt,
   EXAM_SECTION_META,
+  getOfficialTimersForLevel,
   buildQuestionNumberMap,
   inferQuestionSection,
   type ExamSectionId,
+  type ExamSectionTimers,
   type JLPTTest,
   type TestQuestion,
 } from "@/lib/test-center-store";
@@ -60,6 +62,9 @@ type SavedExamSession = {
   audioPlays: Record<string, number>;
   starSlots: Record<string, (number | null)[]>;
   remainingSeconds: number;
+  sectionRemainingSeconds?: Record<ExamSectionId, number>;
+  startedSections?: Partial<Record<ExamSectionId, boolean>>;
+  completedSections?: Partial<Record<ExamSectionId, boolean>>;
   questionOrder?: string[];
   updatedAt: number;
 };
@@ -190,8 +195,37 @@ export function TestTakeClient({
   const [starSlots, setStarSlots] = useState<
     Record<string, (number | null)[]>
   >({});
+  const officialTimers: ExamSectionTimers =
+    test.sectionTimers || getOfficialTimersForLevel(test.level);
+  const initialSectionSeconds: Record<ExamSectionId, number> = {
+    goi: (officialTimers.goi || 20) * 60,
+    bunpou_dokkai: (officialTimers.bunpou_dokkai || 40) * 60,
+    choukai:
+      test.choukaiAudioDurationSec && test.choukaiAudioDurationSec > 0
+        ? test.choukaiAudioDurationSec
+        : (officialTimers.choukai || 30) * 60,
+  };
+
+  const [sectionRemainingSeconds, setSectionRemainingSeconds] = useState<
+    Record<ExamSectionId, number>
+  >(initialSectionSeconds);
+  const [startedSections, setStartedSections] = useState<
+    Partial<Record<ExamSectionId, boolean>>
+  >({});
+  const [completedSections, setCompletedSections] = useState<
+    Partial<Record<ExamSectionId, boolean>>
+  >({});
   const [remainingSeconds, setRemainingSeconds] = useState<number>(
     test.durationMinutes * 60
+  );
+
+  // Full-length JLPT Choukai HTML5 audio state
+  const choukaiFullAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [choukaiAudioStarted, setChoukaiAudioStarted] = useState(false);
+  const [choukaiAudioPlaying, setChoukaiAudioPlaying] = useState(false);
+  const [choukaiAudioCurrentSec, setChoukaiAudioCurrentSec] = useState(0);
+  const [choukaiAudioTotalSec, setChoukaiAudioTotalSec] = useState<number>(
+    test.choukaiAudioDurationSec || (officialTimers.choukai || 30) * 60
   );
   const [restoredFromStorage, setRestoredFromStorage] = useState(false);
   const [submittedResult, setSubmittedResult] = useState<{
@@ -229,6 +263,15 @@ export function TestTakeClient({
           ) {
             setRemainingSeconds(parsed.remainingSeconds);
           }
+          if (parsed.sectionRemainingSeconds) {
+            setSectionRemainingSeconds(parsed.sectionRemainingSeconds);
+          }
+          if (parsed.startedSections) {
+            setStartedSections(parsed.startedSections);
+          }
+          if (parsed.completedSections) {
+            setCompletedSections(parsed.completedSections);
+          }
           if (parsed.questionOrder && parsed.questionOrder.length > 0) {
             const map = new Map(test.questions.map((q) => [q.id, q]));
             const restored = parsed.questionOrder
@@ -258,7 +301,18 @@ export function TestTakeClient({
       setOrderedQuestions(test.questions);
     }
     setRemainingSeconds(test.durationMinutes * 60);
-  }, [storageKey, test.durationMinutes, test.questions, test.shuffleQuestions]);
+    setSectionRemainingSeconds({
+      goi: ((test.sectionTimers || getOfficialTimersForLevel(test.level)).goi || 20) * 60,
+      bunpou_dokkai:
+        ((test.sectionTimers || getOfficialTimersForLevel(test.level)).bunpou_dokkai || 40) * 60,
+      choukai:
+        test.choukaiAudioDurationSec && test.choukaiAudioDurationSec > 0
+          ? test.choukaiAudioDurationSec
+          : ((test.sectionTimers || getOfficialTimersForLevel(test.level)).choukai || 30) * 60,
+    });
+    setStartedSections({});
+    setCompletedSections({});
+  }, [storageKey, test.durationMinutes, test.questions, test.shuffleQuestions, test.level, test.sectionTimers, test.choukaiAudioDurationSec]);
 
   // Auto-save to localStorage on every state update while exam is active
   useEffect(() => {
@@ -270,6 +324,9 @@ export function TestTakeClient({
         audioPlays,
         starSlots,
         remainingSeconds,
+        sectionRemainingSeconds,
+        startedSections,
+        completedSections,
         questionOrder: orderedQuestions.map((q) => q.id),
         updatedAt: Date.now(),
       };
@@ -283,6 +340,9 @@ export function TestTakeClient({
     audioPlays,
     starSlots,
     remainingSeconds,
+    sectionRemainingSeconds,
+    startedSections,
+    completedSections,
     orderedQuestions,
     storageKey,
     submittedResult,
@@ -467,28 +527,158 @@ export function TestTakeClient({
     ]
   );
 
-  // Countdown timer effect (paused during Sensei Live Teaching View or Student Review Mode)
+  // Active section & present sections (computed before timer effect)
+  const currentQuestionForTimer = orderedQuestions[activeIndex] ?? orderedQuestions[0];
+  const currentSectionForTimer: ExamSectionId = currentQuestionForTimer
+    ? inferQuestionSection(currentQuestionForTimer)
+    : "goi";
+  const presentSectionsForTimer: ExamSectionId[] = (
+    ["goi", "bunpou_dokkai", "choukai"] as ExamSectionId[]
+  ).filter((sec) => orderedQuestions.some((q) => inferQuestionSection(q) === sec));
+
+  const hasFullChoukaiAudio = Boolean(test.choukaiAudioUrl?.trim());
+  const isCurrentSectionStarted = Boolean(startedSections[currentSectionForTimer]);
+  const isCurrentSectionCompleted = Boolean(completedSections[currentSectionForTimer]);
+  const activeSectionRemaining =
+    sectionRemainingSeconds[currentSectionForTimer] ?? remainingSeconds;
+
+  const finalizeSection = useCallback(
+    (sec: ExamSectionId, reason: "timeout" | "audio_end" | "manual") => {
+      setCompletedSections((prev) => {
+        if (prev[sec]) return prev;
+        const next = { ...prev, [sec]: true };
+        const allDone = presentSectionsForTimer.every((s) => Boolean(next[s]));
+        if (allDone) {
+          setTimeout(() => handleSubmitExam(true), 0);
+        } else if (reason === "audio_end") {
+          toast.warning(
+            tr(
+              "File nghe JLPT đã kết thúc! Phần 聴解 đã tự động chốt. Hãy hoàn thành các phần còn lại hoặc bấm Nộp bài.",
+              "JLPT audio ended! Listening section is locked. Finish remaining sections or click Submit.",
+              "聴解音声が終了しました！聴解パートを確定しました。残りのパートを解答するか提出してください。"
+            )
+          );
+        } else if (reason === "timeout") {
+          toast.warning(
+            tr(
+              `Hết giờ phần ${EXAM_SECTION_META[sec].labelJa}! Phần này đã được chốt, hãy chuyển sang phần còn lại.`,
+              `Time is up for ${EXAM_SECTION_META[sec].labelJa}! This section is now locked.`,
+              `${EXAM_SECTION_META[sec].labelJa}の制限時間が終了しました。他のパートへ進んでください。`
+            )
+          );
+        }
+        return next;
+      });
+    },
+    [presentSectionsForTimer, handleSubmitExam, tr]
+  );
+
+  // Per-section independent countdown timer (only runs for active, started, uncompleted section;
+  // for Choukai with full audio track, the HTML5 <audio> playback drives the countdown)
   useEffect(() => {
     if (submittedResult || isLiveTeachingMode || isReviewMode) return;
-    if (remainingSeconds <= 0) {
-      handleSubmitExam(true);
+    if (!isCurrentSectionStarted || isCurrentSectionCompleted) return;
+    if (currentSectionForTimer === "choukai" && hasFullChoukaiAudio) return;
+
+    const currentLeft = sectionRemainingSeconds[currentSectionForTimer] ?? 0;
+    if (currentLeft <= 0) {
+      finalizeSection(currentSectionForTimer, "timeout");
       return;
     }
+
     const timer = setInterval(() => {
-      setRemainingSeconds((prev) => {
-        if (prev <= 1) {
+      setSectionRemainingSeconds((prev) => {
+        const val = prev[currentSectionForTimer] ?? 0;
+        if (val <= 1) {
           clearInterval(timer);
-          return 0;
+          return { ...prev, [currentSectionForTimer]: 0 };
         }
-        return prev - 1;
+        return { ...prev, [currentSectionForTimer]: val - 1 };
       });
+      setRemainingSeconds((prev) => Math.max(0, prev - 1));
     }, 1000);
     return () => clearInterval(timer);
-  }, [remainingSeconds, submittedResult, handleSubmitExam]);
+  }, [
+    submittedResult,
+    isLiveTeachingMode,
+    isReviewMode,
+    isCurrentSectionStarted,
+    isCurrentSectionCompleted,
+    currentSectionForTimer,
+    hasFullChoukaiAudio,
+    sectionRemainingSeconds,
+    finalizeSection,
+  ]);
 
-  // Select standard answer
+  const handleStartSection = (sec: ExamSectionId) => {
+    if (submittedResult || isLiveTeachingMode || isReviewMode) return;
+    if (completedSections[sec]) return;
+    setStartedSections((prev) => ({ ...prev, [sec]: true }));
+
+    if (sec === "choukai" && hasFullChoukaiAudio) {
+      setChoukaiAudioStarted(true);
+      setTimeout(() => {
+        const audioEl = choukaiFullAudioRef.current;
+        if (audioEl) {
+          audioEl
+            .play()
+            .then(() => setChoukaiAudioPlaying(true))
+            .catch(() => {
+              toast.error(
+                tr(
+                  "Trình duyệt chặn tự động phát. Vui lòng bấm nút Phát lại bên dưới.",
+                  "Autoplay blocked by browser. Please click Play below.",
+                  "自動再生がブロックされました。下の再生ボタンを押してください。"
+                )
+              );
+            });
+        }
+      }, 60);
+    }
+  };
+
+  const handleSwitchSection = (sec: ExamSectionId) => {
+    if (
+      !isLiveTeachingMode &&
+      currentSectionForTimer === "choukai" &&
+      sec !== "choukai" &&
+      choukaiAudioPlaying
+    ) {
+      toast.warning(
+        tr(
+          "Băng nghe JLPT đang phát liên tục — vui lòng nghe hết phần 聴解 trước khi chuyển phần!",
+          "JLPT listening audio is currently playing — please finish Listening before switching sections!",
+          "聴解音声を再生中です。終了してから他のパートへ移動してください！"
+        )
+      );
+      return;
+    }
+    const firstIdxInSec = orderedQuestions.findIndex(
+      (q) => inferQuestionSection(q) === sec
+    );
+    if (firstIdxInSec >= 0) setActiveIndex(firstIdxInSec);
+  };
+
+  // Select standard answer (locked if section is completed or not started)
   const handleSelectOption = (questionId: string, optionIdx: number) => {
     if (submittedResult) return;
+    const q = orderedQuestions.find((item) => item.id === questionId);
+    if (!isLiveTeachingMode && q) {
+      const sec = inferQuestionSection(q);
+      if (completedSections[sec]) {
+        toast.info(
+          tr(
+            "Phần thi này đã hết giờ và được chốt đáp án.",
+            "This section is completed and locked.",
+            "このパートは終了しているため変更できません。"
+          )
+        );
+        return;
+      }
+      if (!startedSections[sec]) {
+        setStartedSections((prev) => ({ ...prev, [sec]: true }));
+      }
+    }
     setAnswers((prev) => ({ ...prev, [questionId]: optionIdx }));
   };
 
@@ -501,6 +691,22 @@ export function TestTakeClient({
   // Interactive Star (★) slot filler
   const handleStarWordClick = (q: TestQuestion, optIdx: number) => {
     if (submittedResult) return;
+    if (!isLiveTeachingMode) {
+      const sec = inferQuestionSection(q);
+      if (completedSections[sec]) {
+        toast.info(
+          tr(
+            "Phần thi này đã hết giờ và được chốt đáp án.",
+            "This section is completed and locked.",
+            "このパートは終了しているため変更できません。"
+          )
+        );
+        return;
+      }
+      if (!startedSections[sec]) {
+        setStartedSections((prev) => ({ ...prev, [sec]: true }));
+      }
+    }
     const starIdx = q.starSlotIndex ?? 2;
     const currentSlots = starSlots[q.id] ?? [null, null, null, null];
 
@@ -606,13 +812,13 @@ export function TestTakeClient({
   );
 
   // Helper to determine a unified Dokkai passage key so all questions sharing the same passage
-  // (by passageGroupId, shared poster image URL, or identical passage text) render in one box.
+  // (by explicit passageGroupId, shared poster image URL, or identical passage text) render in one box.
   const getDokkaiPassageKey = (q: TestQuestion | undefined): string | null => {
     if (!q || q.type !== "dokkai") return null;
+    if (q.passageGroupId?.trim()) return `gid:${q.passageGroupId.trim()}`;
     if (q.passageImageUrl?.trim()) return `img:${q.passageImageUrl.trim()}`;
     const normText = (q.passageText || "").replace(/\s+/g, "").slice(0, 120);
     if (normText.length >= 24) return `txt:${normText}`;
-    if (q.passageGroupId?.trim()) return `gid:${q.passageGroupId.trim()}`;
     return `solo:${q.id}`;
   };
 
@@ -1106,7 +1312,7 @@ export function TestTakeClient({
   /* ==================================================================
    * VIEW 2: ACTIVE EXAM ROOM (STICKY HEADER, NAVIGATOR & MONDAI ENGINE)
    * ================================================================== */
-  const isLowTime = remainingSeconds <= 180;
+  const isLowTime = isCurrentSectionStarted && !isCurrentSectionCompleted && activeSectionRemaining <= 180;
 
   return (
     <div className="space-y-5 pb-16">
@@ -1174,7 +1380,10 @@ export function TestTakeClient({
                   }`}
                 >
                   <Clock className="h-4 w-4" />
-                  <span>{formatMMSS(remainingSeconds)}</span>
+                  <span className="font-jp text-xs font-bold opacity-80">
+                    {EXAM_SECTION_META[activeSection].labelJa}
+                  </span>
+                  <span>{formatMMSS(activeSectionRemaining)}</span>
                 </div>
 
                 <button
@@ -1215,42 +1424,66 @@ export function TestTakeClient({
           </div>
         </div>
 
-        {/* JLPT Section Switcher Tabs (1. 文字・語彙 / 2. 文法・読解 / 3. 聴解) */}
+        {/* JLPT Section Switcher Tabs (1. 文字・語彙 / 2. 文法・読解 / 3. 聴解 — Free Order) */}
         {presentSections.length > 0 && (
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
-            {presentSections.map((sec) => {
-              const secMeta = EXAM_SECTION_META[sec];
-              const secQs = orderedQuestions.filter((q) => inferQuestionSection(q) === sec);
-              const secDone = secQs.filter((q) => answers[q.id] !== undefined).length;
-              const isCurrentSec = sec === activeSection;
-              const firstIdxInSec = orderedQuestions.findIndex(
-                (q) => inferQuestionSection(q) === sec
-              );
+          <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-500">
+                {tr(
+                  "Chọn phần thi (có thể chọn làm bất kỳ phần nào trước — thời gian chạy riêng từng phần chuẩn JLPT):",
+                  "Choose any section to start first — each section has its own official JLPT timer:",
+                  "パート選択（どのパートからでも開始可能・各パート独立タイマー）："
+                )}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {presentSections.map((sec) => {
+                const secMeta = EXAM_SECTION_META[sec];
+                const secQs = orderedQuestions.filter((q) => inferQuestionSection(q) === sec);
+                const secDone = secQs.filter((q) => answers[q.id] !== undefined).length;
+                const isCurrentSec = sec === activeSection;
+                const isSecCompleted = Boolean(completedSections[sec]);
+                const secTimerVal = sectionRemainingSeconds[sec] ?? 0;
 
-              return (
-                <button
-                  key={sec}
-                  type="button"
-                  onClick={() => firstIdxInSec >= 0 && setActiveIndex(firstIdxInSec)}
-                  className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition ${
-                    isCurrentSec
-                      ? "border-[#135E36] bg-[#135E36] text-white shadow-xs"
-                      : "border-slate-200 bg-slate-50 text-slate-700 hover:border-[#135E36]/40 hover:bg-emerald-50/50"
-                  }`}
-                >
-                  <span className="font-jp">{secMeta.shortLabel}</span>
-                  <span
-                    className={`rounded-full px-2 py-0.5 font-mono text-xs ${
+                return (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => handleSwitchSection(sec)}
+                    className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition ${
                       isCurrentSec
-                        ? "bg-white/20 text-white"
-                        : "bg-white text-slate-600"
+                        ? "border-[#135E36] bg-[#135E36] text-white shadow-xs"
+                        : isSecCompleted
+                          ? "border-emerald-200 bg-emerald-50/70 text-[#135E36]"
+                          : "border-slate-200 bg-slate-50 text-slate-700 hover:border-[#135E36]/40 hover:bg-emerald-50/50"
                     }`}
                   >
-                    {secDone}/{secQs.length}
-                  </span>
-                </button>
-              );
-            })}
+                    {isSecCompleted && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />}
+                    <span className="font-jp">{secMeta.shortLabel}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 font-mono text-xs ${
+                        isCurrentSec
+                          ? "bg-white/20 text-white"
+                          : "bg-white text-slate-600"
+                      }`}
+                    >
+                      {secDone}/{secQs.length}
+                    </span>
+                    {!isLiveTeachingMode && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 font-mono text-xs ${
+                          isCurrentSec
+                            ? "bg-[#6CC24A]/30 text-white"
+                            : "bg-slate-200/70 text-slate-700"
+                        }`}
+                      >
+                        {formatMMSS(secTimerVal)}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 
@@ -1352,8 +1585,168 @@ export function TestTakeClient({
         </div>
       </div>
 
-      {/* MAIN QUESTION WORKSPACE */}
-      {activeQuestion && (
+      {/* PERSISTENT FULL-LENGTH JLPT CHOUKAI AUDIO ELEMENT (kept mounted across questions) */}
+      {hasFullChoukaiAudio && test.choukaiAudioUrl && (
+        <audio
+          ref={choukaiFullAudioRef}
+          src={test.choukaiAudioUrl}
+          preload="metadata"
+          onLoadedMetadata={(e) => {
+            const dur = e.currentTarget.duration;
+            if (Number.isFinite(dur) && dur > 0) {
+              const rounded = Math.round(dur);
+              setChoukaiAudioTotalSec(rounded);
+              if (!startedSections.choukai && !completedSections.choukai) {
+                setSectionRemainingSeconds((prev) => ({ ...prev, choukai: rounded }));
+              }
+            }
+          }}
+          onTimeUpdate={(e) => {
+            const cur = e.currentTarget.currentTime;
+            const dur = e.currentTarget.duration;
+            if (Number.isFinite(cur)) setChoukaiAudioCurrentSec(cur);
+            if (Number.isFinite(dur) && dur > 0) {
+              const left = Math.max(0, Math.ceil(dur - cur));
+              setSectionRemainingSeconds((prev) => ({ ...prev, choukai: left }));
+            }
+          }}
+          onPlay={() => setChoukaiAudioPlaying(true)}
+          onPause={() => setChoukaiAudioPlaying(false)}
+          onEnded={() => {
+            setChoukaiAudioPlaying(false);
+            setSectionRemainingSeconds((prev) => ({ ...prev, choukai: 0 }));
+            if (!isLiveTeachingMode && !submittedResult) {
+              finalizeSection("choukai", "audio_end");
+            }
+          }}
+          className="hidden"
+        />
+      )}
+
+      {/* FULL CHOUKAI LISTENING STATUS BAR (visible while inside Choukai section) */}
+      {hasFullChoukaiAudio &&
+        activeSection === "choukai" &&
+        (choukaiAudioStarted || isLiveTeachingMode) && (
+          <div className="rounded-2xl border border-purple-200 bg-purple-50/70 p-4 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-700 text-white">
+                  <Headphones className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="text-xs font-extrabold text-purple-950">
+                    {test.choukaiAudioName || tr("Băng nghe hoàn chỉnh JLPT (聴解)", "Full JLPT Listening Track (聴解)", "JLPT 聴解フル音声")}
+                  </p>
+                  <p className="text-xs text-purple-800">
+                    {choukaiAudioPlaying
+                      ? tr("Đang phát liên tục chuẩn JLPT (không tua lại) — tự động chốt khi hết băng nghe", "Playing continuously (no rewind) — auto-locks when finished", "連続再生中（巻き戻し不可）— 終了時に自動確定")
+                      : completedSections.choukai
+                        ? tr("File nghe đã kết thúc — phần 聴解 đã được chốt.", "Audio finished — Listening section locked.", "音声が終了しました — 聴解パート確定済み。")
+                        : tr("Nhấn Phát nếu trình duyệt tạm dừng âm thanh.", "Click Play if audio was paused.", "一時停止した場合は再生ボタンを押してください。")}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                {!choukaiAudioPlaying && !completedSections.choukai && (
+                  <button
+                    type="button"
+                    onClick={() => choukaiFullAudioRef.current?.play().catch(() => {})}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-purple-700 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-purple-800"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    {tr("Tiếp tục phát", "Resume Audio", "再生を再開")}
+                  </button>
+                )}
+                {isLiveTeachingMode && choukaiAudioPlaying && (
+                  <button
+                    type="button"
+                    onClick={() => choukaiFullAudioRef.current?.pause()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-purple-300 bg-white px-3 py-2 text-xs font-bold text-purple-900"
+                  >
+                    <Pause className="h-3.5 w-3.5" />
+                    {tr("Tạm dừng (Live)", "Pause (Live)", "一時停止")}
+                  </button>
+                )}
+                <span className="rounded-xl border border-purple-200 bg-white px-3 py-1.5 font-mono text-xs font-extrabold text-purple-900">
+                  {formatMMSS(choukaiAudioCurrentSec)} / {formatMMSS(choukaiAudioTotalSec)}
+                </span>
+              </div>
+            </div>
+            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white">
+              <div
+                className="h-full rounded-full bg-purple-700 transition-all duration-300"
+                style={{
+                  width: `${
+                    choukaiAudioTotalSec > 0
+                      ? Math.min(100, Math.round((choukaiAudioCurrentSec / choukaiAudioTotalSec) * 100))
+                      : 0
+                  }%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+      {/* COMPLETED SECTION BANNER */}
+      {!isLiveTeachingMode && isCurrentSectionCompleted && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs font-bold text-[#135E36]">
+          <span className="inline-flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            {tr(
+              `Phần ${EXAM_SECTION_META[activeSection].labelJa} đã kết thúc và được chốt đáp án. Bạn có thể chuyển sang các phần còn lại ở trên hoặc bấm Nộp bài.`,
+              `${EXAM_SECTION_META[activeSection].labelJa} is completed and locked. Switch to remaining sections above or click Submit.`,
+              `${EXAM_SECTION_META[activeSection].labelJa}パートは終了・確定済みです。他のパートへ進むか提出してください。`
+            )}
+          </span>
+        </div>
+      )}
+
+      {/* SECTION START GATE (students choose any section first; timer begins only when they start it) */}
+      {!isLiveTeachingMode && !isCurrentSectionStarted && !isCurrentSectionCompleted ? (
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-8 text-center shadow-sm">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-[#135E36]">
+            {activeSection === "choukai" ? (
+              <Headphones className="h-7 w-7 text-purple-700" />
+            ) : (
+              <Clock className="h-7 w-7" />
+            )}
+          </div>
+          <h2 className="mt-4 font-jp text-xl font-black text-slate-900">
+            {EXAM_SECTION_META[activeSection].shortLabel}
+          </h2>
+          <p className="mx-auto mt-2 max-w-lg text-sm text-slate-600">
+            {activeSection === "choukai" && hasFullChoukaiAudio
+              ? tr(
+                  `Phần Nghe hiểu gồm ${activeSectionItems.length} câu hỏi đi kèm 1 file nghe hoàn chỉnh (${formatMMSS(sectionRemainingSeconds.choukai)}). File nghe sẽ phát liên tục từ lúc bắt đầu đến hết và tự động chốt phần nghe / nộp bài chuẩn JLPT.`,
+                  `Listening has ${activeSectionItems.length} questions with 1 full-length audio track (${formatMMSS(sectionRemainingSeconds.choukai)}). Once started, it plays continuously until the end and auto-submits.`,
+                  `聴解パートは全${activeSectionItems.length}問・フル音声（${formatMMSS(sectionRemainingSeconds.choukai)}）です。開始すると最後まで連続再生され、終了時に自動確定・提出されます。`
+                )
+              : tr(
+                  `Phần thi gồm ${activeSectionItems.length} câu hỏi · Thời gian làm bài chuẩn JLPT: ${Math.round((sectionRemainingSeconds[activeSection] || 0) / 60)} phút. Đồng hồ của phần này chỉ bắt đầu chạy khi bạn nhấn nút bên dưới.`,
+                  `This section has ${activeSectionItems.length} questions · Official JLPT time limit: ${Math.round((sectionRemainingSeconds[activeSection] || 0) / 60)} minutes. Its timer starts only when you click below.`,
+                  `全${activeSectionItems.length}問・JLPT公式制限時間：${Math.round((sectionRemainingSeconds[activeSection] || 0) / 60)}分。下のボタンを押すとこのパートのタイマーが開始します。`
+                )}
+          </p>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => handleStartSection(activeSection)}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#135E36] px-6 py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#0f4a2a]"
+            >
+              <Play className="h-4 w-4 text-[#6CC24A]" />
+              {activeSection === "choukai" && hasFullChoukaiAudio
+                ? tr("Bắt đầu phát băng nghe JLPT & làm bài", "Start JLPT Listening Audio & Exam", "聴解音声を再生して開始")
+                : tr(
+                    `Bắt đầu làm phần ${EXAM_SECTION_META[activeSection].labelJa}`,
+                    `Start ${EXAM_SECTION_META[activeSection].labelJa}`,
+                    `${EXAM_SECTION_META[activeSection].labelJa}を開始する`
+                  )}
+            </button>
+          </div>
+        </div>
+      ) : activeQuestion && (
+        /* MAIN QUESTION WORKSPACE */
         <div className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm">
           {/* Active Question Top Meta Bar */}
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
@@ -1586,9 +1979,9 @@ export function TestTakeClient({
               </div>
 
               {/* ========================================================
-               * FORMAT 4: CHOUKAI AUDIO PLAYER WITH PLAY-LIMIT CONTROL
+               * FORMAT 4: PER-QUESTION CHOUKAI SIMULATOR (only when no full JLPT track is uploaded)
                * ======================================================== */}
-              {activeQuestion.type === "choukai" && (
+              {activeQuestion.type === "choukai" && !hasFullChoukaiAudio && (
                 <div className="rounded-2xl border border-purple-200 bg-purple-50/50 p-5">
                   <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                     <div className="flex items-center gap-3.5">

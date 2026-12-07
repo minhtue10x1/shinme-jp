@@ -57,16 +57,18 @@ service firebase.storage {
     }
 
     // ===============================================================
-    // 3. EXAM POSTER / INFO-RETRIEVAL IMAGES (`exam-assets/{fileName}`)
+    // 3. EXAM ASSETS: POSTERS & CHOUKAI AUDIO (`exam-assets/{fileName}`)
     // ===============================================================
     match /exam-assets/{allPaths=**} {
-      // Học viên chính thức, Sensei và Admin được xem ảnh áp phích đề thi (情報検索)
+      // Học viên chính thức, Sensei và Admin được xem ảnh áp phích & nghe audio đề thi
       allow read: if isStudentOrAbove();
 
-      // Chỉ Sensei/Admin được tải ảnh đề thi lên, tối đa 5MB, chỉ định dạng ảnh
+      // Chỉ Sensei/Admin được tải ảnh (<=5MB) hoặc file nghe Choukai (<=100MB)
       allow write: if isTeacherOrAdmin()
-        && request.resource.size <= 5 * 1024 * 1024
-        && request.resource.contentType.matches('image/.*');
+        && (
+          (request.resource.size <= 5 * 1024 * 1024 && request.resource.contentType.matches('image/.*'))
+          || (request.resource.size <= 100 * 1024 * 1024 && request.resource.contentType.matches('audio/.*'))
+        );
 
       allow delete: if isTeacherOrAdmin();
     }
