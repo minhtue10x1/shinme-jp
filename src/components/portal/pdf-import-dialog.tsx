@@ -81,7 +81,7 @@ export function PdfImportDialog({
   const [totalPages, setTotalPages] = useState<number | null>(null);
   const [level, setLevel] = useState<string>(defaultLevel);
   const [pageRange, setPageRange] = useState<string>("");
-  const [includeChoukai, setIncludeChoukai] = useState<boolean>(false);
+  const [includeChoukai, setIncludeChoukai] = useState<boolean>(modeType === "jlpt");
   const [importMode, setImportMode] = useState<"replace" | "append">("replace");
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [progressText, setProgressText] = useState<string>("");
@@ -180,26 +180,47 @@ export function PdfImportDialog({
       let lastChunkError = "";
       const passageTextToGroupId = new Map<string, string>();
       const MAX_CHUNK_UPLOAD_BYTES = Math.floor(3.8 * 1024 * 1024); // Stay safely under Vercel's 4.5MB body limit
+      let lastDokkaiPassage: { groupId: string; title: string; text: string } | null = null;
 
       const mergeExtractedQuestions = (rawList: TestQuestion[], scopeTag: string) => {
         const chunkQuestions = rawList.map((q) => {
-          if (q.type !== "dokkai") return q;
+          if (q.type !== "dokkai") {
+            lastDokkaiPassage = null;
+            return q;
+          }
+          const isInfoRetrieval = q.passageGroupId === "info-retrieval";
+          if (isInfoRetrieval) {
+            lastDokkaiPassage = null;
+            return { ...q, passageGroupId: "info-retrieval-37-38" };
+          }
           const normText = (q.passageText || "").replace(/\s+/g, "").slice(0, 120);
           if (normText.length >= 24) {
             const existingGid = passageTextToGroupId.get(normText);
-            if (existingGid) {
-              return { ...q, passageGroupId: existingGid };
+            const resolvedGid =
+              existingGid ||
+              (q.passageGroupId ? `${scopeTag}-${q.passageGroupId}` : `${scopeTag}-dokkai-${q.id}`);
+            if (!existingGid) {
+              passageTextToGroupId.set(normText, resolvedGid);
             }
-            const scopedGid = q.passageGroupId
-              ? `${scopeTag}-${q.passageGroupId}`
-              : `${scopeTag}-dokkai-${q.id}`;
-            passageTextToGroupId.set(normText, scopedGid);
-            return { ...q, passageGroupId: scopedGid };
+            lastDokkaiPassage = {
+              groupId: resolvedGid,
+              title: q.passageTitle || "",
+              text: q.passageText || "",
+            };
+            return { ...q, passageGroupId: resolvedGid };
+          }
+          // Cross-chunk continuation: if a Dokkai sub-question landed on the next 3-page slice
+          // without repeating the passage text, stitch it back to the previous Dokkai passage!
+          if (lastDokkaiPassage) {
+            return {
+              ...q,
+              passageGroupId: lastDokkaiPassage.groupId,
+              passageTitle: q.passageTitle || lastDokkaiPassage.title,
+              passageText: lastDokkaiPassage.text,
+            };
           }
           const scopedGid = q.passageGroupId
-            ? q.passageGroupId === "info-retrieval"
-              ? "info-retrieval-37-38"
-              : `${scopeTag}-${q.passageGroupId}`
+            ? `${scopeTag}-${q.passageGroupId}`
             : `${scopeTag}-dokkai-${q.id}`;
           return { ...q, passageGroupId: scopedGid };
         });
