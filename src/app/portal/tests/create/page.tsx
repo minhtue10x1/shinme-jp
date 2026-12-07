@@ -53,10 +53,10 @@ import {
   type ExamSectionId,
   type ExamSectionTimers,
   type MondaiType,
-  type AudioPlayLimit,
   type TestQuestion,
   type JLPTTest,
 } from "@/lib/test-center-store";
+import { JLPT_N3_2025_07_TEST } from "@/data/jlpt-n3-2025-07";
 
 const MONDAI_META: Record<
   MondaiType,
@@ -393,11 +393,16 @@ function SenseiTestCreateContent() {
     async function loadExistingExam() {
       try {
         setIsLoadingEdit(true);
-        const [existingTest, existingKey] = await Promise.all([
+        const [loadedTest, loadedKey] = await Promise.all([
           getTestById(editId!),
           getTestAnswerKey(editId!),
         ]);
         if (cancelled) return;
+        let existingTest = loadedTest;
+        let existingKey = loadedKey;
+        if (!existingTest && editId === JLPT_N3_2025_07_TEST.id) {
+          existingTest = JLPT_N3_2025_07_TEST as unknown as typeof loadedTest;
+        }
         if (!existingTest) {
           toast.error(tr("Không tìm thấy đề thi để chỉnh sửa.", "Exam not found for editing.", "編集対象の試験が見つかりません。"));
           return;
@@ -523,7 +528,8 @@ function SenseiTestCreateContent() {
 
   const handleAddQuestion = (
     type: MondaiType,
-    sharedPassage?: { groupId: string; title: string; text: string; imageUrl?: string }
+    sharedPassage?: { groupId: string; title: string; text: string; imageUrl?: string },
+    targetSection?: ExamSectionId
   ) => {
     const newQ = createTemplateQuestion(
       type,
@@ -532,20 +538,28 @@ function SenseiTestCreateContent() {
       Date.now().toString(36)
     );
     const defaultSection: ExamSectionId =
-      type === "choukai"
+      targetSection ??
+      (type === "choukai"
         ? "choukai"
         : type === "dokkai" || type === "star"
           ? "bunpou_dokkai"
           : activeSectionTab !== "ALL"
             ? activeSectionTab
-            : "goi";
+            : "goi");
     newQ.section = defaultSection;
+    if (defaultSection === "goi") {
+      newQ.mondaiLabel = "問題1・文字語彙";
+    } else if (defaultSection === "bunpou_dokkai" && type === "standard") {
+      newQ.mondaiLabel = "問題1・文法";
+    } else if (defaultSection === "choukai") {
+      newQ.mondaiLabel = "問題1・聴解";
+    }
     setQuestions((prev) => [...prev, newQ]);
     toast.success(
       tr(
-        `Đã thêm câu hỏi ${MONDAI_META[type].shortLabel}`,
-        `Added question ${MONDAI_META[type].shortLabel}`,
-        `問題を追加しました: ${MONDAI_META[type].shortLabel}`
+        `Đã thêm câu hỏi vào ${EXAM_SECTION_META[defaultSection].shortLabel}`,
+        `Added question to ${EXAM_SECTION_META[defaultSection].shortLabel}`,
+        `${EXAM_SECTION_META[defaultSection].labelJa} に問題を追加しました`
       )
     );
   };
@@ -645,8 +659,15 @@ function SenseiTestCreateContent() {
       toast.error(tr("Vui lòng nhập tên bài kiểm tra.", "Please enter the exam title.", "試験タイトルを入力してください。"));
       return;
     }
-    const targetClass =
-      classes.find((c) => c.id === classId) ?? classes[0];
+    const isAllClasses = classId === "ALL";
+    const targetClass = isAllClasses
+      ? {
+          id: "ALL",
+          shortName: "Tất cả lớp (JLPT N3)",
+          name: "Tất cả lớp (JLPT N3)",
+          level: "N3" as const,
+        }
+      : classes.find((c) => c.id === classId) ?? classes[0];
 
     if (!targetClass) {
       toast.error(tr("Vui lòng chọn lớp học hợp lệ.", "Please select a valid class.", "有効なクラスを選択してください。"));
@@ -953,6 +974,9 @@ function SenseiTestCreateContent() {
                 onChange={(e) => handleClassChange(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-[#135E36] focus:outline-none"
               >
+                <option value="ALL">
+                  {tr("Tất cả lớp học (ALL — mở cho mọi học viên)", "All Classes (ALL — open to all students)", "全クラス共通（ALL）")}
+                </option>
                 {classes.map((cls) => (
                   <option key={cls.id} value={cls.id}>
                     {cls.code} — {cls.shortName || cls.name} ({cls.level})
@@ -1062,114 +1086,6 @@ function SenseiTestCreateContent() {
             </div>
           </div>
 
-          {/* FULL-LENGTH JLPT CHOUKAI AUDIO UPLOADER (SECTION 3) */}
-          <div className="mt-4 rounded-2xl border border-purple-200 bg-purple-50/40 p-4">
-            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Headphones className="h-4 w-4 text-purple-700" />
-                <p className="text-xs font-extrabold text-purple-950">
-                  {tr(
-                    "File nghe hoàn chỉnh phần 3 — 聴解 (Choukai Full Audio Track)",
-                    "Full Listening Track for Section 3 — 聴解 (Choukai)",
-                    "パート3 聴解（Choukai）フル音声ファイル"
-                  )}
-                </p>
-              </div>
-              {choukaiAudioDurationSec > 0 && (
-                <span className="rounded-full bg-white px-2.5 py-0.5 font-mono text-xs font-bold text-purple-800">
-                  {tr("Thời lượng:", "Duration:", "再生時間:")}{" "}
-                  {Math.floor(choukaiAudioDurationSec / 60)}:{String(choukaiAudioDurationSec % 60).padStart(2, "0")}
-                </span>
-              )}
-            </div>
-            <p className="mb-3 text-xs text-purple-900/80">
-              {tr(
-                "Tải lên 1 file nghe hoàn chỉnh (MP3 / M4A / WAV, tối đa 100MB). Khi học viên bắt đầu phần Nghe, file sẽ phát liên tục đến hết và tự động chốt phần nghe / nộp bài chuẩn JLPT.",
-                "Upload 1 complete listening track (MP3 / M4A / WAV, up to 100MB). Once a student starts Listening, it plays continuously until the end and auto-submits.",
-                "完全な聴解音声（MP3 / M4A / WAV・最大100MB）を1つアップロードします。受講生が開始すると最後まで連続再生され、終了時に自動提出されます。"
-              )}
-            </p>
-
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-purple-300 bg-white px-4 py-2 text-xs font-extrabold text-purple-900 transition hover:bg-purple-100">
-                {isUploadingAudio ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Upload className="h-4 w-4" />
-                )}
-                {isUploadingAudio
-                  ? tr(`Đang tải lên (${audioUploadPercent}%)...`, `Uploading (${audioUploadPercent}%)...`, `アップロード中 (${audioUploadPercent}%)...`)
-                  : choukaiAudioUrl
-                    ? tr("Đổi file nghe (MP3/M4A/WAV)", "Replace Audio File", "音声ファイルを変更")
-                    : tr("Tải lên file nghe Choukai", "Upload Choukai Audio", "聴解音声をアップロード")}
-                <input
-                  type="file"
-                  accept="audio/*,.mp3,.m4a,.wav,.ogg"
-                  disabled={isUploadingAudio}
-                  onChange={(e) => {
-                    const picked = e.target.files?.[0];
-                    e.target.value = "";
-                    if (picked) handleUploadChoukaiAudio(picked);
-                  }}
-                  className="hidden"
-                />
-              </label>
-
-              <input
-                type="url"
-                value={choukaiAudioUrl}
-                onChange={(e) => setChoukaiAudioUrl(e.target.value)}
-                placeholder={tr("Hoặc dán link audio trực tiếp (https://...mp3)", "Or paste direct audio URL (https://...mp3)", "または直接音声URLを貼り付け (https://...mp3)")}
-                className="flex-1 rounded-xl border border-purple-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 focus:border-purple-500 focus:outline-none"
-              />
-
-              {choukaiAudioUrl && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setChoukaiAudioUrl("");
-                    setChoukaiAudioPath("");
-                    setChoukaiAudioName("");
-                    setChoukaiAudioDurationSec(0);
-                  }}
-                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
-                >
-                  <X className="h-3.5 w-3.5" />
-                  {tr("Gỡ file", "Remove", "削除")}
-                </button>
-              )}
-            </div>
-
-            {isUploadingAudio && (
-              <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-purple-200/70">
-                <div
-                  className="h-full rounded-full bg-purple-700 transition-all duration-300"
-                  style={{ width: `${audioUploadPercent}%` }}
-                />
-              </div>
-            )}
-
-            {choukaiAudioUrl && (
-              <div className="mt-3 rounded-xl border border-purple-200/80 bg-white p-3">
-                <div className="mb-1.5 flex items-center gap-2 text-xs font-bold text-purple-950">
-                  <Volume2 className="h-4 w-4 text-purple-700" />
-                  <span className="truncate">{choukaiAudioName || choukaiAudioUrl}</span>
-                </div>
-                <audio
-                  controls
-                  src={choukaiAudioUrl}
-                  onLoadedMetadata={(e) => {
-                    const d = e.currentTarget.duration;
-                    if (Number.isFinite(d) && d > 0 && choukaiAudioDurationSec === 0) {
-                      setChoukaiAudioDurationSec(Math.round(d));
-                    }
-                  }}
-                  className="h-9 w-full"
-                />
-              </div>
-            )}
-          </div>
-
           {/* Shuffle Questions Toggle */}
           <div className="mt-5 flex items-center justify-between rounded-xl border border-slate-200/80 bg-[#FAF8F2] px-4 py-3">
             <div className="flex items-center gap-3">
@@ -1202,113 +1118,6 @@ function SenseiTestCreateContent() {
                 className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${shuffleQuestions ? "translate-x-5" : "translate-x-0"
                   }`}
               />
-            </button>
-          </div>
-        </section>
-
-        {/* SECTION 2: MONDAI PALETTE BAR */}
-        <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-extrabold text-slate-900">
-                {tr("2. Thêm câu hỏi theo 4 định dạng Mondai chuẩn JLPT", "2. Add Questions (4 Standard JLPT Formats)", "2. JLPT標準4形式の問題を追加")}
-              </h2>
-              <p className="text-xs text-slate-500">
-                {tr("Chọn loại câu hỏi bên dưới để chèn thêm vào cuối đề thi.", "Select question format below to append to this exam.", "下の形式を選んで試験の末尾に問題を追加します。")}
-              </p>
-            </div>
-            <span className="text-xs font-semibold text-slate-500">
-              {lang === "vi" ? (
-                <>Đang có <strong className="text-slate-900">{questions.length}</strong> câu hỏi</>
-              ) : lang === "ja" ? (
-                <>現在 <strong className="text-slate-900">{questions.length}</strong> 問</>
-              ) : (
-                <>Currently <strong className="text-slate-900">{questions.length}</strong> questions</>
-              )}
-            </span>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <button
-              type="button"
-              onClick={() => handleAddQuestion("standard")}
-              className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 text-left transition hover:bg-emerald-50"
-            >
-              <BookOpen className="mt-0.5 h-5 w-5 shrink-0 text-[#135E36]" />
-              <div>
-                <p className="text-xs font-extrabold text-[#135E36]">
-                  {tr("+ Trắc nghiệm chuẩn", "+ Standard Choice", "+ 標準選択問題")}
-                </p>
-                <p className="mt-0.5 text-xs text-slate-600">
-                  Goi / Kanji / Bunpou (A, B, C, D)
-                </p>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleAddQuestion("star")}
-              className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 text-left transition hover:bg-amber-50"
-            >
-              <Star className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
-              <div>
-                <p className="text-xs font-extrabold text-amber-900">
-                  {tr("+ Bài tập dấu sao ★", "+ Star Exercise ★", "+ ★並び替え問題")}
-                </p>
-                <p className="mt-0.5 text-xs text-slate-600">
-                  {tr("Sắp xếp 4 mảnh ghép ___ ___ ★ ___", "Arrange 4 fragments ___ ___ ★ ___", "4つの語句を並び替え ___ ___ ★ ___")}
-                </p>
-              </div>
-            </button>
-
-            <div className="flex flex-col gap-1.5">
-              <button
-                type="button"
-                onClick={() => handleAddQuestion("dokkai")}
-                className="flex flex-1 items-start gap-3 rounded-xl border border-sky-200 bg-sky-50/60 p-3.5 text-left transition hover:bg-sky-50"
-              >
-                <FileText className="mt-0.5 h-5 w-5 shrink-0 text-sky-700" />
-                <div>
-                  <p className="text-xs font-extrabold text-sky-900">
-                    {tr("+ Đọc hiểu (Dokkai)", "+ Reading (Dokkai)", "+ 読解問題")}
-                  </p>
-                  <p className="mt-0.5 text-xs text-slate-600">
-                    {tr("Đoạn văn dài + nhóm câu hỏi con", "Long passage + question group", "長文＋設問グループ")}
-                  </p>
-                </div>
-              </button>
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handleAddDokkaiGroup(3)}
-                  className="flex-1 rounded-lg border border-sky-200 bg-white px-2 py-1 text-xs font-bold text-sky-800 hover:bg-sky-50"
-                >
-                  {tr("+ Nhóm 3 câu (Trung/Trường văn)", "+ 3-Q Passage", "+ 3問長文")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAddDokkaiGroup(4)}
-                  className="rounded-lg border border-sky-200 bg-white px-2 py-1 text-xs font-bold text-sky-800 hover:bg-sky-50"
-                >
-                  {tr("+ 4 câu", "+ 4-Q", "+ 4問")}
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => handleAddQuestion("choukai")}
-              className="flex items-start gap-3 rounded-xl border border-purple-200 bg-purple-50/60 p-3.5 text-left transition hover:bg-purple-50"
-            >
-              <Headphones className="mt-0.5 h-5 w-5 shrink-0 text-purple-700" />
-              <div>
-                <p className="text-xs font-extrabold text-purple-900">
-                  {tr("+ Nghe hiểu (Choukai)", "+ Listening (Choukai)", "+ 聴解問題")}
-                </p>
-                <p className="mt-0.5 text-xs text-slate-600">
-                  {tr("Đính kèm MP3 & giới hạn lượt nghe", "MP3 audio & playback limits", "MP3音声・再生回数制限")}
-                </p>
-              </div>
             </button>
           </div>
         </section>
@@ -1351,7 +1160,7 @@ function SenseiTestCreateContent() {
           </div>
         )}
 
-        {/* SECTION 2B: JLPT EXAM SECTION TABS + BATCH ANSWER KEY BUTTON */}
+        {/* SECTION 2: JLPT 3-PART FILTER BAR + BATCH ANSWER KEY */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-sm">
           <div className="flex flex-wrap items-center gap-2">
             {(["ALL", "goi", "bunpou_dokkai", "choukai"] as const).map((tab) => {
@@ -1361,7 +1170,7 @@ function SenseiTestCreateContent() {
                   : questions.filter((q) => inferQuestionSection(q) === tab).length;
               const label =
                 tab === "ALL"
-                  ? tr("Tất cả phần thi", "All Sections", "全パート")
+                  ? tr("Tất cả 3 phần", "All 3 Sections", "全3パート")
                   : EXAM_SECTION_META[tab].shortLabel;
               const active = activeSectionTab === tab;
               return (
@@ -1400,126 +1209,368 @@ function SenseiTestCreateContent() {
           </button>
         </div>
 
-        {/* SECTION 3: QUESTION EDITORS */}
-        <div className="space-y-5">
-          {questions.map((q, idx) => {
-            const qSection = inferQuestionSection(q);
-            if (activeSectionTab !== "ALL" && qSection !== activeSectionTab) return null;
-            const isMissingAnswer = q.correctIndex < 0 || q.correctIndex > 3;
-            if (showUnansweredOnly && !isMissingAnswer) return null;
+        {/* SECTION 3: 3 DISTINCT JLPT SECTION BLOCKS */}
+        <div className="space-y-8">
+          {(["goi", "bunpou_dokkai", "choukai"] as const).map((secId) => {
+            if (activeSectionTab !== "ALL" && activeSectionTab !== secId) return null;
 
-            const numMeta = questionNumberMap[q.id];
-            const meta = MONDAI_META[q.type];
-            const optionLetters = ["1", "2", "3", "4"];
+            const sectionQuestions = questions.filter((q) => inferQuestionSection(q) === secId);
+            const visibleQuestions = showUnansweredOnly
+              ? sectionQuestions.filter((q) => q.correctIndex < 0 || q.correctIndex > 3)
+              : sectionQuestions;
+
+            const blockTheme =
+              secId === "goi"
+                ? {
+                    wrapper: "border-emerald-200/90 bg-emerald-50/20",
+                    header: "border-emerald-200/80 bg-emerald-50/80",
+                    badge: "bg-[#135E36] text-white",
+                    title: "text-[#135E36]",
+                  }
+                : secId === "bunpou_dokkai"
+                  ? {
+                      wrapper: "border-sky-200/90 bg-sky-50/20",
+                      header: "border-sky-200/80 bg-sky-50/80",
+                      badge: "bg-sky-700 text-white",
+                      title: "text-sky-950",
+                    }
+                  : {
+                      wrapper: "border-purple-200/90 bg-purple-50/20",
+                      header: "border-purple-200/80 bg-purple-50/80",
+                      badge: "bg-purple-700 text-white",
+                      title: "text-purple-950",
+                    };
 
             return (
-              <div
-                key={q.id}
-                className={`rounded-2xl border p-6 shadow-sm ${isMissingAnswer
-                  ? "border-amber-300 bg-amber-50/15"
-                  : "border-slate-200/90 bg-white"
-                  }`}
+              <section
+                key={secId}
+                className={`overflow-hidden rounded-3xl border-2 shadow-sm ${blockTheme.wrapper}`}
               >
-                {/* Question Card Header */}
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <span className="inline-flex h-7 items-center justify-center rounded-lg bg-[#135E36] px-2.5 font-mono text-xs font-bold text-white">
-                      {EXAM_SECTION_META[qSection].labelJa} #{numMeta?.localNumber ?? idx + 1}
+                {/* BLOCK HEADER */}
+                <div className={`flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4 ${blockTheme.header}`}>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1 font-jp text-xs font-extrabold ${blockTheme.badge}`}>
+                      {secId === "goi" && <BookOpen className="h-3.5 w-3.5" />}
+                      {secId === "bunpou_dokkai" && <FileText className="h-3.5 w-3.5" />}
+                      {secId === "choukai" && <Headphones className="h-3.5 w-3.5" />}
+                      {EXAM_SECTION_META[secId].shortLabel}
                     </span>
-                    <select
-                      value={qSection}
-                      onChange={(e) =>
-                        handleUpdateQuestion(q.id, { section: e.target.value as ExamSectionId })
-                      }
-                      className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1 text-xs font-bold text-[#135E36]"
-                      title="Phần thi JLPT"
-                    >
-                      <option value="goi">1. 文字・語彙 (Goi)</option>
-                      <option value="bunpou_dokkai">2. 文法・読解 (Bunpou・Dokkai)</option>
-                      <option value="choukai">3. 聴解 (Choukai)</option>
-                    </select>
-                    <span
-                      className={`rounded-full border px-3 py-0.5 text-xs font-bold ${meta.badgeClass}`}
-                    >
-                      {meta.label}
-                    </span>
-                    {isMissingAnswer && (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-900">
-                        <AlertTriangle className="h-3 w-3" />
-                        {tr("Chưa chọn đáp án", "Needs Answer", "正解未選択")}
-                      </span>
-                    )}
-
-                    <select
-                      value={q.type}
-                      onChange={(e) => {
-                        const nextType = e.target.value as MondaiType;
-                        const tpl = createTemplateQuestion(nextType, idx + 1);
-                        handleUpdateQuestion(q.id, {
-                          type: nextType,
-                          mondaiLabel: MONDAI_META[nextType].defaultHeader,
-                          starPrefix: tpl.starPrefix,
-                          starSuffix: tpl.starSuffix,
-                          starSlotIndex: tpl.starSlotIndex,
-                          passageGroupId: tpl.passageGroupId,
-                          passageTitle: tpl.passageTitle,
-                          passageText: tpl.passageText,
-                          audioTitle: tpl.audioTitle,
-                          audioPlayLimit: tpl.audioPlayLimit,
-                        });
-                      }}
-                      className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700"
-                    >
-                      <option value="standard">{tr("Đổi sang: Trắc nghiệm chuẩn", "Change to: Standard Choice", "変更: 標準選択問題")}</option>
-                      <option value="star">{tr("Đổi sang: Bài tập dấu sao ★", "Change to: Star Exercise ★", "変更: ★並び替え問題")}</option>
-                      <option value="dokkai">{tr("Đổi sang: Đọc hiểu (Dokkai)", "Change to: Reading (Dokkai)", "変更: 読解問題")}</option>
-                      <option value="choukai">{tr("Đổi sang: Nghe hiểu (Choukai)", "Change to: Listening (Choukai)", "変更: 聴解問題")}</option>
-                    </select>
+                    <div>
+                      <h2 className={`text-sm font-extrabold ${blockTheme.title}`}>
+                        {lang === "ja"
+                          ? EXAM_SECTION_META[secId].labelJa
+                          : lang === "en"
+                            ? EXAM_SECTION_META[secId].labelEn
+                            : EXAM_SECTION_META[secId].labelVi}
+                      </h2>
+                      <p className="text-xs text-slate-600">
+                        {tr(
+                          `${sectionQuestions.length} câu hỏi · Thời gian quy định: ${sectionTimers[secId]} phút`,
+                          `${sectionQuestions.length} questions · Official timer: ${sectionTimers[secId]} min`,
+                          `${sectionQuestions.length}問 · 制限時間: ${sectionTimers[secId]}分`
+                        )}
+                      </p>
+                    </div>
                   </div>
 
-                  <div className="flex items-center gap-3">
-                    <div className="flex items-center gap-1.5">
-                      <label className="text-xs font-bold text-slate-500">{tr("Điểm:", "Points:", "配点:")}</label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={50}
-                        value={q.points}
-                        onChange={(e) =>
-                          handleUpdateQuestion(q.id, { points: Number(e.target.value) })
-                        }
-                        className="w-16 rounded-lg border border-slate-200 px-2 py-1 text-center font-mono text-xs font-bold text-[#135E36]"
-                      />
-                    </div>
-
-                    {q.type === "dokkai" && (
+                  {/* SECTION-SPECIFIC ADD BUTTONS */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {secId === "goi" && (
                       <button
                         type="button"
-                        onClick={() =>
-                          handleAddQuestion("dokkai", {
-                            groupId: q.passageGroupId || `passage-${idx}`,
-                            title: q.passageTitle || "",
-                            text: q.passageText || "",
-                            imageUrl: q.passageImageUrl,
-                          })
-                        }
-                        className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-800 hover:bg-sky-100"
+                        onClick={() => handleAddQuestion("standard", undefined, "goi")}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#135E36] px-3.5 py-2 text-xs font-extrabold text-white shadow-2xs transition hover:bg-[#0f4a2a]"
                       >
-                        <CopyPlus className="h-3.5 w-3.5" />
-                        {tr("+ Thêm câu hỏi con cùng bài đọc", "+ Add sub-question to passage", "+ 同じ長文に設問を追加")}
+                        <Plus className="h-3.5 w-3.5" />
+                        {tr("Thêm câu Từ vựng / Kanji", "Add Vocab / Kanji Question", "文字・語彙問題を追加")}
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteQuestion(q.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-100"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      {tr("Xóa", "Delete", "削除")}
-                    </button>
+                    {secId === "bunpou_dokkai" && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleAddQuestion("standard", undefined, "bunpou_dokkai")}
+                          className="inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-white px-3 py-1.5 text-xs font-extrabold text-[#135E36] transition hover:bg-emerald-50"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          {tr("Ngữ pháp", "Grammar", "文法")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAddQuestion("star", undefined, "bunpou_dokkai")}
+                          className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs font-extrabold text-amber-800 transition hover:bg-amber-50"
+                        >
+                          <Star className="h-3.5 w-3.5" />
+                          {tr("Dấu sao ★", "Star ★", "★並べ替え")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAddQuestion("dokkai", undefined, "bunpou_dokkai")}
+                          className="inline-flex items-center gap-1 rounded-xl border border-sky-300 bg-white px-3 py-1.5 text-xs font-extrabold text-sky-800 transition hover:bg-sky-50"
+                        >
+                          <FileText className="h-3.5 w-3.5" />
+                          {tr("Đọc hiểu (1 câu)", "Reading (1Q)", "読解 (1問)")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAddDokkaiGroup(3)}
+                          className="inline-flex items-center gap-1 rounded-xl bg-sky-700 px-3 py-1.5 text-xs font-extrabold text-white transition hover:bg-sky-800"
+                        >
+                          <CopyPlus className="h-3.5 w-3.5" />
+                          {tr("+ Nhóm Đọc 3 câu", "+ 3-Q Passage", "+ 3問長文")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAddDokkaiGroup(4)}
+                          className="inline-flex items-center gap-1 rounded-xl bg-sky-800 px-3 py-1.5 text-xs font-extrabold text-white transition hover:bg-sky-900"
+                        >
+                          <CopyPlus className="h-3.5 w-3.5" />
+                          {tr("+ 4 câu", "+ 4-Q", "+ 4問")}
+                        </button>
+                      </>
+                    )}
+
+                    {secId === "choukai" && (
+                      <button
+                        type="button"
+                        onClick={() => handleAddQuestion("choukai", undefined, "choukai")}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-purple-700 px-3.5 py-2 text-xs font-extrabold text-white shadow-2xs transition hover:bg-purple-800"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        {tr("Thêm câu hỏi Nghe hiểu", "Add Listening Question", "聴解問題を追加")}
+                      </button>
+                    )}
                   </div>
                 </div>
+
+                {/* BLOCK BODY */}
+                <div className="space-y-5 p-5">
+                  {/* FULL-LENGTH CHOUKAI AUDIO UPLOADER (DEDICATED TO BLOCK 3) */}
+                  {secId === "choukai" && (
+                    <div className="rounded-2xl border border-purple-200 bg-white p-4 shadow-2xs">
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Headphones className="h-4 w-4 text-purple-700" />
+                          <p className="text-xs font-extrabold text-purple-950">
+                            {tr(
+                              "File nghe xuyên suốt cả phần 聴解 (1 file hoàn chỉnh chuẩn JLPT)",
+                              "Continuous Full-Length Choukai Audio Track (1 JLPT track)",
+                              "聴解フル音声ファイル（JLPT準拠・1ファイル連続再生）"
+                            )}
+                          </p>
+                        </div>
+                        {choukaiAudioDurationSec > 0 && (
+                          <span className="rounded-full bg-purple-50 px-2.5 py-0.5 font-mono text-xs font-bold text-purple-800">
+                            {tr("Thời lượng:", "Duration:", "再生時間:")}{" "}
+                            {Math.floor(choukaiAudioDurationSec / 60)}:{String(choukaiAudioDurationSec % 60).padStart(2, "0")}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mb-3 text-xs text-slate-600">
+                        {tr(
+                          "Tải lên 1 file nghe hoàn chỉnh (MP3 / M4A / WAV, tối đa 100MB). Khi học viên bắt đầu phần Nghe, file sẽ chạy xuyên suốt từ đầu đến hết và tự động nộp bài.",
+                          "Upload 1 complete listening track (MP3 / M4A / WAV, up to 100MB). It plays continuously until the end and auto-submits.",
+                          "完全な聴解音声（MP3 / M4A / WAV・最大100MB）を1つアップロードします。開始後、最後まで連続再生され自動提出されます。"
+                        )}
+                      </p>
+
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                        <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-purple-300 bg-purple-50 px-4 py-2 text-xs font-extrabold text-purple-900 transition hover:bg-purple-100">
+                          {isUploadingAudio ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Upload className="h-4 w-4" />
+                          )}
+                          {isUploadingAudio
+                            ? tr(`Đang tải lên (${audioUploadPercent}%)...`, `Uploading (${audioUploadPercent}%)...`, `アップロード中 (${audioUploadPercent}%)...`)
+                            : choukaiAudioUrl
+                              ? tr("Đổi file nghe (MP3/M4A/WAV)", "Replace Audio File", "音声ファイルを変更")
+                              : tr("Tải lên file nghe Choukai", "Upload Choukai Audio", "聴解音声をアップロード")}
+                          <input
+                            type="file"
+                            accept="audio/*,.mp3,.m4a,.wav,.ogg"
+                            disabled={isUploadingAudio}
+                            onChange={(e) => {
+                              const picked = e.target.files?.[0];
+                              e.target.value = "";
+                              if (picked) handleUploadChoukaiAudio(picked);
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+
+                        <input
+                          type="url"
+                          value={choukaiAudioUrl}
+                          onChange={(e) => setChoukaiAudioUrl(e.target.value)}
+                          placeholder={tr("Hoặc dán link audio trực tiếp (https://...mp3)", "Or paste direct audio URL (https://...mp3)", "または直接音声URLを貼り付け (https://...mp3)")}
+                          className="flex-1 rounded-xl border border-purple-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 focus:border-purple-500 focus:outline-none"
+                        />
+
+                        {choukaiAudioUrl && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setChoukaiAudioUrl("");
+                              setChoukaiAudioPath("");
+                              setChoukaiAudioName("");
+                              setChoukaiAudioDurationSec(0);
+                            }}
+                            className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                            {tr("Gỡ file", "Remove", "削除")}
+                          </button>
+                        )}
+                      </div>
+
+                      {isUploadingAudio && (
+                        <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-purple-200/70">
+                          <div
+                            className="h-full rounded-full bg-purple-700 transition-all duration-300"
+                            style={{ width: `${audioUploadPercent}%` }}
+                          />
+                        </div>
+                      )}
+
+                      {choukaiAudioUrl && (
+                        <div className="mt-3 rounded-xl border border-purple-200/80 bg-purple-50/40 p-3">
+                          <div className="mb-1.5 flex items-center gap-2 text-xs font-bold text-purple-950">
+                            <Volume2 className="h-4 w-4 text-purple-700" />
+                            <span className="truncate">{choukaiAudioName || choukaiAudioUrl}</span>
+                          </div>
+                          <audio
+                            controls
+                            src={choukaiAudioUrl}
+                            onLoadedMetadata={(e) => {
+                              const d = e.currentTarget.duration;
+                              if (Number.isFinite(d) && d > 0 && choukaiAudioDurationSec === 0) {
+                                setChoukaiAudioDurationSec(Math.round(d));
+                              }
+                            }}
+                            className="h-9 w-full"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {visibleQuestions.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-slate-300 bg-white/80 p-8 text-center">
+                      <p className="text-xs font-semibold text-slate-500">
+                        {showUnansweredOnly
+                          ? tr("Tất cả câu hỏi trong phần này đã có đáp án.", "All questions in this section have answers.", "このパートのすべての問題に正解が設定されています。")
+                          : tr("Chưa có câu hỏi nào trong phần thi này. Hãy bấm nút thêm ở góc trên bên phải.", "No questions in this section yet. Use the add button above.", "このパートにはまだ問題がありません。上のボタンから追加してください。")}
+                      </p>
+                    </div>
+                  ) : (
+                    visibleQuestions.map((q, localIdx) => {
+                      const isMissingAnswer = q.correctIndex < 0 || q.correctIndex > 3;
+                      const numMeta = questionNumberMap[q.id];
+                      const meta = MONDAI_META[q.type];
+                      const optionLetters = ["1", "2", "3", "4"];
+
+                      return (
+                        <div
+                          key={q.id}
+                          className={`rounded-2xl border p-6 shadow-sm ${isMissingAnswer
+                            ? "border-amber-300 bg-amber-50/15"
+                            : "border-slate-200/90 bg-white"
+                            }`}
+                        >
+                          {/* Question Card Header */}
+                          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <span className={`inline-flex h-7 items-center justify-center rounded-lg px-2.5 font-mono text-xs font-bold ${blockTheme.badge}`}>
+                                #{numMeta?.localNumber ?? localIdx + 1}
+                              </span>
+                              <span
+                                className={`rounded-full border px-3 py-0.5 text-xs font-bold ${meta.badgeClass}`}
+                              >
+                                {meta.shortLabel}
+                              </span>
+                              {isMissingAnswer && (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-900">
+                                  <AlertTriangle className="h-3 w-3" />
+                                  {tr("Chưa chọn đáp án", "Needs Answer", "正解未選択")}
+                                </span>
+                              )}
+
+                              {secId === "bunpou_dokkai" && (
+                                <select
+                                  value={q.type}
+                                  onChange={(e) => {
+                                    const nextType = e.target.value as MondaiType;
+                                    const tpl = createTemplateQuestion(nextType, localIdx + 1);
+                                    handleUpdateQuestion(q.id, {
+                                      type: nextType,
+                                      section: "bunpou_dokkai",
+                                      mondaiLabel: MONDAI_META[nextType].defaultHeader,
+                                      starPrefix: tpl.starPrefix,
+                                      starSuffix: tpl.starSuffix,
+                                      starSlotIndex: tpl.starSlotIndex,
+                                      passageGroupId: tpl.passageGroupId,
+                                      passageTitle: tpl.passageTitle,
+                                      passageText: tpl.passageText,
+                                    });
+                                  }}
+                                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700"
+                                >
+                                  <option value="standard">{tr("Đổi sang: Ngữ pháp chuẩn", "Change to: Grammar Choice", "変更: 文法選択")}</option>
+                                  <option value="star">{tr("Đổi sang: Dấu sao ★", "Change to: Star ★", "変更: ★並び替え")}</option>
+                                  <option value="dokkai">{tr("Đổi sang: Đọc hiểu (Dokkai)", "Change to: Reading (Dokkai)", "変更: 読解")}</option>
+                                </select>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-3">
+                              <div className="flex items-center gap-1.5">
+                                <label className="text-xs font-bold text-slate-500">{tr("Điểm:", "Points:", "配点:")}</label>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={50}
+                                  value={q.points}
+                                  onChange={(e) =>
+                                    handleUpdateQuestion(q.id, { points: Number(e.target.value) })
+                                  }
+                                  className="w-16 rounded-lg border border-slate-200 px-2 py-1 text-center font-mono text-xs font-bold text-[#135E36]"
+                                />
+                              </div>
+
+                              {q.type === "dokkai" && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleAddQuestion(
+                                      "dokkai",
+                                      {
+                                        groupId: q.passageGroupId || `passage-${localIdx}`,
+                                        title: q.passageTitle || "",
+                                        text: q.passageText || "",
+                                        imageUrl: q.passageImageUrl,
+                                      },
+                                      "bunpou_dokkai"
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-800 hover:bg-sky-100"
+                                >
+                                  <CopyPlus className="h-3.5 w-3.5" />
+                                  {tr("+ Thêm câu hỏi con cùng bài đọc", "+ Add sub-question to passage", "+ 同じ長文に設問を追加")}
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteQuestion(q.id)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                {tr("Xóa", "Delete", "削除")}
+                              </button>
+                            </div>
+                          </div>
 
                 {/* Mondai Section Title & Grammar Tag */}
                 <div className="mb-4 grid gap-3 sm:grid-cols-2">
@@ -1743,58 +1794,12 @@ function SenseiTestCreateContent() {
                   </div>
                 )}
 
-                {/* CHOUKAI AUDIO CONFIG EDITOR */}
-                {q.type === "choukai" && (
-                  <div className="mb-5 rounded-2xl border border-purple-200 bg-purple-50/40 p-4">
-                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-extrabold text-purple-900">
-                        {tr("🎧 Cấu hình File Nghe Choukai (MP3 & Giới hạn lượt phát)", "🎧 Listening Audio Setup (MP3 & Playback Limits)", "🎧 聴解音声設定（MP3・再生回数制限）")}
-                      </span>
-                    </div>
-                    <div className="grid gap-4 sm:grid-cols-3">
-                      <div className="sm:col-span-2">
-                        <label className="mb-1 block text-xs font-bold text-slate-700">
-                          {tr("Tên file MP3 hoặc tiêu đề băng nghe", "MP3 audio filename or track title", "MP3ファイル名または音声タイトル")}
-                        </label>
-                        <input
-                          type="text"
-                          value={q.audioTitle || ""}
-                          onChange={(e) =>
-                            handleUpdateQuestion(q.id, { audioTitle: e.target.value })
-                          }
-                          placeholder={tr("VD: Choukai_N3_Mondai1_Track04.mp3", "e.g. Choukai_N3_Mondai1_Track04.mp3", "例: Choukai_N3_Mondai1_Track04.mp3")}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="mb-1 block text-xs font-bold text-purple-900">
-                          {tr("Giới hạn số lần nghe *", "Playback Limits *", "再生回数制限 *")}
-                        </label>
-                        <select
-                          value={q.audioPlayLimit ?? 2}
-                          onChange={(e) =>
-                            handleUpdateQuestion(q.id, {
-                              audioPlayLimit: Number(e.target.value) as AudioPlayLimit,
-                            })
-                          }
-                          className="w-full rounded-xl border border-purple-300 bg-white px-3 py-2 text-xs font-bold text-purple-900"
-                        >
-                          <option value={1}>{tr("Nghe 1 lần duy nhất (Chuẩn thi JLPT)", "Play once only (JLPT standard)", "1回のみ再生（JLPT準拠）")}</option>
-                          <option value={2}>{tr("Giới hạn nghe 2 lần", "Play up to 2 times", "最大2回再生")}</option>
-                          <option value={0}>{tr("Không giới hạn số lần nghe", "Unlimited playback", "再生回数無制限")}</option>
-                        </select>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
                 {/* QUESTION PROMPT + LIVE FURIGANA PREVIEW */}
                 <div className="mb-4 grid gap-4 lg:grid-cols-2">
                   <div>
                     <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
                       <label htmlFor={`prompt-input-${q.id}`} className="text-xs font-bold text-slate-700">
-                        {tr("Câu hỏi / Đề bài (Hỗ trợ 漢字[かんじ] và 【gạch chân】) *", "Question / Prompt (Furigana & 【underline】) *", "問題文（漢字[かんじ]・【下線】対応） *")}
+                        {tr("Câu hỏi / Đề bài (Hỗ trợ 漢字[かんじ] và <u>gạch chân</u>) *", "Question / Prompt (Furigana & <u>underline</u>) *", "問題文（漢字[かんじ]・<u>下線</u>対応） *")}
                       </label>
                       <button
                         type="button"
@@ -1816,9 +1821,9 @@ function SenseiTestCreateContent() {
                           }
                           const selected = q.prompt.slice(start, end);
                           const wrapped =
-                            selected.startsWith("【") && selected.endsWith("】")
-                              ? selected.slice(1, -1)
-                              : `【${selected}】`;
+                            selected.startsWith("<u>") && selected.endsWith("</u>")
+                              ? selected.slice(3, -4)
+                              : `<u>${selected}</u>`;
                           const nextPrompt = q.prompt.slice(0, start) + wrapped + q.prompt.slice(end);
                           handleUpdateQuestion(q.id, { prompt: nextPrompt });
                           requestAnimationFrame(() => {
@@ -1827,10 +1832,10 @@ function SenseiTestCreateContent() {
                           });
                         }}
                         className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-xs font-extrabold text-[#135E36] transition hover:bg-emerald-100"
-                        title={tr("Bôi đen từ cần hỏi rồi bấm để gạch chân", "Select target word and click to underline", "選択した語句に下線を引く")}
+                        title={tr("Bôi đen từ cần hỏi rồi bấm để gạch chân chuẩn JLPT", "Select target word and click to underline", "選択した語句に下線を引く")}
                       >
                         <span className="underline decoration-2 underline-offset-2">U</span>
-                        {tr("Gạch chân 【...】", "Underline 【...】", "下線 【...】")}
+                        {tr("Gạch chân từ", "Underline word", "下線を引く")}
                       </button>
                     </div>
                     <textarea
@@ -1854,13 +1859,14 @@ function SenseiTestCreateContent() {
                     {/(問題\s*[124]|kanji-reading|kanji-writing|paraphrase|synonym)/i.test(
                       `${q.mondaiLabel} ${q.grammarPoint}`
                     ) &&
+                      !q.prompt.includes("<u>") &&
                       !q.prompt.includes("【") && (
                         <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-900">
                           <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
                           {tr(
-                            "Thiếu gạch chân từ cần hỏi! Hãy bôi đen từ đó ở ô bên trái rồi bấm «Gạch chân 【...】».",
-                            "Missing underlined target word! Highlight the word on the left and click «Underline 【...】».",
-                            "下線語句がありません！左の問題文で対象語句を選択し「下線 【...】」を押してください。"
+                            "Thiếu gạch chân từ cần hỏi! Hãy bôi đen từ đó ở ô bên trái rồi bấm «Gạch chân từ».",
+                            "Missing underlined target word! Highlight the word on the left and click «Underline word».",
+                            "下線語句がありません！左の問題文で対象語句を選択し「下線を引く」を押してください。"
                           )}
                         </p>
                       )}
@@ -2054,6 +2060,11 @@ function SenseiTestCreateContent() {
                   )}
                 </div>
               </div>
+                      );
+                    })
+                  )}
+                </div>
+              </section>
             );
           })}
         </div>

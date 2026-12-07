@@ -25,8 +25,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useRole } from "@/lib/role-context";
 import { useTranslation } from "@/lib/i18n/context";
-import { getAllTests, getTestsByClass, getAllSubmissions, getSubmissionsByStudent, getClasses } from "@/lib/db/services";
+import { getAllTests, getTestsByClass, getAllSubmissions, getSubmissionsByStudent, getClasses, saveTestDoc } from "@/lib/db/services";
 import type { JLPTTestDoc, TestSubmissionDoc, ClassDoc } from "@/lib/db/schema";
+import { JLPT_N3_2025_07_TEST } from "@/data/jlpt-n3-2025-07";
 import { toast } from "sonner";
 
 export default function TestsHubPage() {
@@ -56,7 +57,23 @@ export default function TestsHubPage() {
         role === "student" ? getSubmissionsByStudent(uid) : getAllSubmissions(),
         role === "student" ? Promise.resolve([]) : getClasses(),
       ]);
-      setTests(testList);
+      let finalTests = testList;
+      if (
+        role !== "student" &&
+        !testList.some((t) => t.id === JLPT_N3_2025_07_TEST.id) &&
+        typeof window !== "undefined" &&
+        !window.localStorage.getItem("shinme_seeded_n3_2025_07")
+      ) {
+        try {
+          const seedDoc = JLPT_N3_2025_07_TEST as unknown as JLPTTestDoc;
+          await saveTestDoc(seedDoc);
+          window.localStorage.setItem("shinme_seeded_n3_2025_07", "1");
+          finalTests = [seedDoc, ...testList];
+        } catch (seedErr) {
+          console.warn("Auto-seed JLPT N3 2025-07 skipped:", seedErr);
+        }
+      }
+      setTests(finalTests);
       setSubmissions(subList);
       setClasses(classList);
     } catch (err) {

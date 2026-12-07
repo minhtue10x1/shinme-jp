@@ -1,5 +1,7 @@
 "use client";
 
+import { JLPT_N3_2025_07_TEST } from "@/data/jlpt-n3-2025-07";
+
 export type MondaiType = "standard" | "star" | "dokkai" | "choukai";
 
 export type ExamSectionId = "goi" | "bunpou_dokkai" | "choukai";
@@ -222,6 +224,7 @@ export type StudentTestAttempt = {
  * PRE-POPULATED AUTHENTIC N3 MOCK TESTS FOR `N3-Tối 246`
  * ------------------------------------------------------------------ */
 export const INITIAL_TESTS: JLPTTest[] = [
+  JLPT_N3_2025_07_TEST,
   {
     id: "n3-mock-test-01",
     code: "N3-MID-01",

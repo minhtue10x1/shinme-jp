@@ -1979,9 +1979,24 @@ export function TestTakeClient({
               </div>
 
               {/* ========================================================
-               * FORMAT 4: PER-QUESTION CHOUKAI SIMULATOR (only when no full JLPT track is uploaded)
+               * FORMAT 4: CHOUKAI AUDIO NOTICE (when full JLPT track hasn't been uploaded yet)
                * ======================================================== */}
-              {activeQuestion.type === "choukai" && !hasFullChoukaiAudio && (
+              {activeQuestion.type === "choukai" && !hasFullChoukaiAudio && !activeQuestion.audioTitle && (
+                <div className="rounded-2xl border border-purple-200 bg-purple-50/50 p-4 text-xs font-semibold text-purple-900">
+                  <div className="flex items-center gap-2">
+                    <Volume2 className="h-4 w-4 shrink-0 text-purple-700" />
+                    <span>
+                      {tr(
+                        "Đề thi này chưa được tải lên file nghe tổng cho phần 聴解. Giáo viên có thể mở trang Chỉnh sửa đề để tải lên file MP3 xuyên suốt.",
+                        "No full-length Choukai audio track has been uploaded yet. Sensei can upload the MP3 in Edit Exam.",
+                        "この試験にはまだ聴解フル音声がアップロードされていません。講師は試験編集画面からMP3を追加できます。"
+                      )}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {activeQuestion.type === "choukai" && !hasFullChoukaiAudio && Boolean(activeQuestion.audioTitle) && (
                 <div className="rounded-2xl border border-purple-200 bg-purple-50/50 p-5">
                   <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                     <div className="flex items-center gap-3.5">
