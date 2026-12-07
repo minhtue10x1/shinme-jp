@@ -1792,10 +1792,49 @@ function SenseiTestCreateContent() {
                 {/* QUESTION PROMPT + LIVE FURIGANA PREVIEW */}
                 <div className="mb-4 grid gap-4 lg:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">
-                      {tr("Câu hỏi / Đề bài (Hỗ trợ cú pháp 漢字[かんじ]) *", "Question / Prompt (Furigana supported) *", "問題文（漢字[かんじ] ルビ対応） *")}
-                    </label>
+                    <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                      <label htmlFor={`prompt-input-${q.id}`} className="text-xs font-bold text-slate-700">
+                        {tr("Câu hỏi / Đề bài (Hỗ trợ 漢字[かんじ] và 【gạch chân】) *", "Question / Prompt (Furigana & 【underline】) *", "問題文（漢字[かんじ]・【下線】対応） *")}
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const el = document.getElementById(`prompt-input-${q.id}`) as HTMLTextAreaElement | null;
+                          if (!el) return;
+                          const start = el.selectionStart ?? 0;
+                          const end = el.selectionEnd ?? 0;
+                          if (start === end) {
+                            toast.info(
+                              tr(
+                                "Hãy bôi đen từ cần gạch chân trong ô đề bài rồi bấm nút này.",
+                                "Highlight the target word in the prompt box first, then click this button.",
+                                "問題文の対象語句を選択してからこのボタンを押してください。"
+                              )
+                            );
+                            el.focus();
+                            return;
+                          }
+                          const selected = q.prompt.slice(start, end);
+                          const wrapped =
+                            selected.startsWith("【") && selected.endsWith("】")
+                              ? selected.slice(1, -1)
+                              : `【${selected}】`;
+                          const nextPrompt = q.prompt.slice(0, start) + wrapped + q.prompt.slice(end);
+                          handleUpdateQuestion(q.id, { prompt: nextPrompt });
+                          requestAnimationFrame(() => {
+                            el.focus();
+                            el.setSelectionRange(start, start + wrapped.length);
+                          });
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-xs font-extrabold text-[#135E36] transition hover:bg-emerald-100"
+                        title={tr("Bôi đen từ cần hỏi rồi bấm để gạch chân", "Select target word and click to underline", "選択した語句に下線を引く")}
+                      >
+                        <span className="underline decoration-2 underline-offset-2">U</span>
+                        {tr("Gạch chân 【...】", "Underline 【...】", "下線 【...】")}
+                      </button>
+                    </div>
                     <textarea
+                      id={`prompt-input-${q.id}`}
                       rows={2}
                       value={q.prompt}
                       onChange={(e) =>
@@ -1807,11 +1846,24 @@ function SenseiTestCreateContent() {
                   <div className="flex flex-col justify-center rounded-xl border border-slate-200/80 bg-[#FAF8F2] p-3.5">
                     <span className="mb-1 flex items-center gap-1.5 text-xs font-bold text-[#135E36]">
                       <Eye className="h-3.5 w-3.5" />
-                      {tr("Xem trước Furigana câu hỏi:", "Question Furigana Preview:", "問題文ルビプレビュー:")}
+                      {tr("Xem trước Furigana & gạch chân câu hỏi:", "Question Furigana & Underline Preview:", "問題文プレビュー:")}
                     </span>
                     <div className="font-jp text-base font-bold leading-relaxed text-slate-900">
                       <FuriganaText text={q.prompt || tr("（Chưa nhập nội dung）", "（No content entered）", "（未入力）")} />
                     </div>
+                    {/(問題\s*[124]|kanji-reading|kanji-writing|paraphrase|synonym)/i.test(
+                      `${q.mondaiLabel} ${q.grammarPoint}`
+                    ) &&
+                      !q.prompt.includes("【") && (
+                        <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-900">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                          {tr(
+                            "Thiếu gạch chân từ cần hỏi! Hãy bôi đen từ đó ở ô bên trái rồi bấm «Gạch chân 【...】».",
+                            "Missing underlined target word! Highlight the word on the left and click «Underline 【...】».",
+                            "下線語句がありません！左の問題文で対象語句を選択し「下線 【...】」を押してください。"
+                          )}
+                        </p>
+                      )}
                   </div>
                 </div>
 
