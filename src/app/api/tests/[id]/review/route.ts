@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAdminAuth, getAdminDb, isFirebaseAdminConfigured } from "@/lib/firebase-admin";
 import type { JLPTTestDoc, TestAnswerKeyDoc, TestAnswerKeyEntry, TestSubmissionDoc } from "@/lib/db/schema";
+import { inferQuestionSection } from "@/lib/test-center-store";
 
 export const runtime = "nodejs";
 
@@ -89,10 +90,25 @@ export async function GET(
       }
     }
 
+    const visibleAnswerKey: Record<string, TestAnswerKeyEntry> = {};
+    const completedSections = latestSubmission?.completedSections;
+    const completedSet = completedSections ? new Set(completedSections) : null;
+    for (const q of testDoc.questions || []) {
+      const sec = inferQuestionSection(q);
+      if (isTeacher || !completedSet || completedSet.has(sec)) {
+        if (answerKeyMap[q.id]) {
+          visibleAnswerKey[q.id] = answerKeyMap[q.id];
+        }
+      }
+    }
+
     let correctCount = 0;
     if (latestSubmission) {
       for (const q of testDoc.questions || []) {
-        if (latestSubmission.answers?.[q.id] === answerKeyMap[q.id]?.correctIndex) {
+        if (
+          visibleAnswerKey[q.id] &&
+          latestSubmission.answers?.[q.id] === visibleAnswerKey[q.id].correctIndex
+        ) {
           correctCount += 1;
         }
       }
@@ -101,7 +117,7 @@ export async function GET(
     return NextResponse.json({
       submission: latestSubmission,
       correctCount,
-      answerKey: answerKeyMap,
+      answerKey: visibleAnswerKey,
     });
   } catch (err) {
     console.error("[api/tests/review] Error:", err);

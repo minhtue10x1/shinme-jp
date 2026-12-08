@@ -1,4 +1,5 @@
-import type { MondaiType, AudioPlayLimit, TestQuestion } from "@/lib/test-center-store";
+import type { ExamSectionId, MondaiType, AudioPlayLimit, TestQuestion } from "@/lib/test-center-store";
+import type { SectionScoreResult } from "@/lib/jlpt-barem";
 import type { RoleId } from "@/lib/role-context";
 
 /* =====================================================================
@@ -109,6 +110,16 @@ export type TestSubmissionDoc = {
   durationSeconds: number;
   answers: Record<string, number>;
   submittedAt: string;
+  /** Independent per-section JLPT scaled results (each 0..60 with per-Mondai breakdown) */
+  sectionResults?: Partial<Record<ExamSectionId, SectionScoreResult>>;
+  /** Which sections have been submitted so far in this attempt */
+  completedSections?: ExamSectionId[];
+  /** True once all available sections in this exam have been submitted */
+  isComplete?: boolean;
+  /** Overall JLPT scaled total (0..180) once all sections are complete */
+  scaledTotal?: number;
+  /** Max overall JLPT scaled score (180 for 3-section JLPT exams) */
+  scaledMax?: number;
 };
 
 /* =====================================================================

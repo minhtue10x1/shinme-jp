@@ -55,6 +55,11 @@ import {
   type JLPTTest,
   type TestQuestion,
 } from "@/lib/test-center-store";
+import {
+  computeSectionJLPTScore,
+  getJLPTPassMark,
+  type SectionScoreResult,
+} from "@/lib/jlpt-barem";
 
 type SavedExamSession = {
   answers: Record<string, number>;
@@ -109,15 +114,17 @@ export function TestTakeClient({
       .catch(console.error);
   }, [testId]);
 
-  // If opened in Student Review mode (`?mode=review`), fetch graded submission + answer key from server
+  // Hydrate existing submission (for `?mode=review` OR resuming partial section-by-section progress across days)
   useEffect(() => {
-    if (!isReviewMode || !firebaseUser || !firestoreTest) return;
+    if (isLiveTeachingMode || !firebaseUser || !firestoreTest) return;
     let cancelled = false;
 
-    async function loadReview() {
+    async function loadExistingProgress() {
       try {
-        setIsLoadingReview(true);
-        setReviewError(null);
+        if (isReviewMode) {
+          setIsLoadingReview(true);
+          setReviewError(null);
+        }
         const idToken = await firebaseUser!.getIdToken();
         const res = await fetch(`/api/tests/${encodeURIComponent(testId)}/review`, {
           headers: { Authorization: `Bearer ${idToken}` },
@@ -125,7 +132,16 @@ export function TestTakeClient({
         const data = await res.json().catch(() => ({}));
         if (cancelled) return;
         if (!res.ok) {
-          setReviewError(data?.error || tr("Không thể tải bài làm để xem lại.", "Could not load exam review.", "解答レビューを読み込めませんでした。"));
+          if (isReviewMode) {
+            setReviewError(
+              data?.error ||
+                tr(
+                  "Không thể tải bài làm để xem lại.",
+                  "Could not load exam review.",
+                  "解答レビューを読み込めませんでした。"
+                )
+            );
+          }
           return;
         }
 
@@ -140,44 +156,63 @@ export function TestTakeClient({
           }
         >;
 
-        setOrderedQuestions((prev) =>
-          prev.map((q) => {
-            const key = keyMap[q.id];
-            if (!key) return q;
-            return {
-              ...q,
-              correctIndex: key.correctIndex,
-              explanation: key.explanation || q.explanation,
-              ...(key.starCorrectOrder ? { starCorrectOrder: key.starCorrectOrder } : {}),
-              ...(key.audioScript ? { audioScript: key.audioScript } : {}),
-            };
-          })
-        );
+        if (Object.keys(keyMap).length > 0) {
+          setOrderedQuestions((prev) =>
+            prev.map((q) => {
+              const key = keyMap[q.id];
+              if (!key) return q;
+              return {
+                ...q,
+                correctIndex: key.correctIndex,
+                explanation: key.explanation || q.explanation,
+                ...(key.starCorrectOrder ? { starCorrectOrder: key.starCorrectOrder } : {}),
+                ...(key.audioScript ? { audioScript: key.audioScript } : {}),
+              };
+            })
+          );
+        }
 
         if (sub) {
-          setAnswers(sub.answers || {});
-          setSubmittedResult({
-            score: sub.score,
-            totalPoints: sub.totalPoints,
-            passed: sub.passed,
-            durationSeconds: sub.durationSeconds,
-            correctCount: Number(data.correctCount) || 0,
-          });
+          if (sub.sectionResults) {
+            setSectionResults(sub.sectionResults);
+          }
+          if (sub.completedSections && sub.completedSections.length > 0) {
+            const doneMap: Partial<Record<ExamSectionId, boolean>> = {};
+            for (const sec of sub.completedSections) doneMap[sec] = true;
+            setCompletedSections((prev) => ({ ...prev, ...doneMap }));
+          }
+          if (sub.answers && Object.keys(sub.answers).length > 0) {
+            setAnswers((prev) => ({ ...prev, ...sub.answers }));
+          }
+
+          if (isReviewMode || sub.isComplete === true) {
+            setSubmittedResult({
+              score: sub.score,
+              totalPoints: sub.totalPoints,
+              passed: sub.passed,
+              durationSeconds: sub.durationSeconds,
+              correctCount: Number(data.correctCount) || 0,
+              sectionResults: sub.sectionResults,
+              scaledTotal: sub.scaledTotal,
+              scaledMax: sub.scaledMax,
+              isComplete: sub.isComplete ?? true,
+            });
+          }
         }
       } catch (err) {
-        if (!cancelled) {
+        if (!cancelled && isReviewMode) {
           setReviewError(err instanceof Error ? err.message : "Network error");
         }
       } finally {
-        if (!cancelled) setIsLoadingReview(false);
+        if (!cancelled && isReviewMode) setIsLoadingReview(false);
       }
     }
 
-    loadReview();
+    loadExistingProgress();
     return () => {
       cancelled = true;
     };
-  }, [isReviewMode, firebaseUser, firestoreTest, testId, lang]);
+  }, [isReviewMode, isLiveTeachingMode, firebaseUser, firestoreTest, testId, lang]);
 
   const test: JLPTTest =
     (firestoreTest as any) ?? tests.find((t) => t.id === testId) ?? tests[0];
@@ -228,12 +263,21 @@ export function TestTakeClient({
     test.choukaiAudioDurationSec || (officialTimers.choukai || 30) * 60
   );
   const [restoredFromStorage, setRestoredFromStorage] = useState(false);
+  const [sectionResults, setSectionResults] = useState<
+    Partial<Record<ExamSectionId, SectionScoreResult>>
+  >({});
+  const [isSubmittingSection, setIsSubmittingSection] = useState(false);
+  const [startNewAttemptFlag, setStartNewAttemptFlag] = useState(false);
   const [submittedResult, setSubmittedResult] = useState<{
     score: number;
     totalPoints: number;
     passed: boolean;
     durationSeconds: number;
     correctCount: number;
+    sectionResults?: Partial<Record<ExamSectionId, SectionScoreResult>>;
+    scaledTotal?: number;
+    scaledMax?: number;
+    isComplete?: boolean;
   } | null>(null);
 
   // Audio simulator state for Choukai questions
@@ -542,35 +586,281 @@ export function TestTakeClient({
   const activeSectionRemaining =
     sectionRemainingSeconds[currentSectionForTimer] ?? remainingSeconds;
 
+  const handleSubmitSection = useCallback(
+    async (sec: ExamSectionId, reason: "timeout" | "audio_end" | "manual" = "manual") => {
+      if (submittedResult || isSubmittingRef.current || sectionResults[sec]) return;
+      isSubmittingRef.current = true;
+      setIsSubmittingSection(true);
+
+      // Stop audio if playing
+      if (audioTimerRef.current) {
+        clearInterval(audioTimerRef.current);
+        audioTimerRef.current = null;
+      }
+      if (sec === "choukai" && choukaiFullAudioRef.current) {
+        choukaiFullAudioRef.current.pause();
+        setChoukaiAudioPlaying(false);
+      }
+      setPlayingQuestionId(null);
+
+      const initialSecDur =
+        sec === "choukai" && test.choukaiAudioDurationSec && test.choukaiAudioDurationSec > 0
+          ? test.choukaiAudioDurationSec
+          : (officialTimers[sec] || 30) * 60;
+      const leftSec = sectionRemainingSeconds[sec] ?? initialSecDur;
+      const secElapsed = Math.max(5, initialSecDur - leftSec);
+
+      const secQuestions = orderedQuestions.filter((q) => inferQuestionSection(q) === sec);
+      const secAnswers: Record<string, number> = {};
+      for (const q of secQuestions) {
+        if (answers[q.id] !== undefined) {
+          secAnswers[q.id] = answers[q.id];
+        }
+      }
+
+      let gradedOnServer = false;
+      let finalSubmission: TestSubmissionDoc | null = null;
+      let newSecResult: SectionScoreResult | null = null;
+      let totalCorrectCount = 0;
+
+      if (firebaseUser) {
+        try {
+          const idToken = await firebaseUser.getIdToken();
+          const res = await fetch(`/api/tests/${encodeURIComponent(test.id)}/submit`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              sectionId: sec,
+              answers: secAnswers,
+              durationSeconds: secElapsed,
+              studentCode: currentUser.code,
+              studentName: currentUser.name,
+              newAttempt: startNewAttemptFlag,
+            }),
+          });
+
+          if (res.ok) {
+            const data = (await res.json()) as {
+              submission: TestSubmissionDoc;
+              sectionResult?: SectionScoreResult | null;
+              correctCount: number;
+              answerKey?: Record<
+                string,
+                {
+                  correctIndex: number;
+                  explanation: string;
+                  starCorrectOrder?: [number, number, number, number];
+                  audioScript?: { speaker: string; textJa: string; textVi: string }[];
+                }
+              >;
+            };
+            finalSubmission = data.submission;
+            newSecResult = data.sectionResult || data.submission.sectionResults?.[sec] || null;
+            totalCorrectCount = data.correctCount;
+            gradedOnServer = true;
+
+            if (data.answerKey) {
+              setOrderedQuestions((prev) =>
+                prev.map((q) => {
+                  const key = data.answerKey?.[q.id];
+                  if (!key) return q;
+                  return {
+                    ...q,
+                    correctIndex: key.correctIndex,
+                    explanation: key.explanation || q.explanation,
+                    ...(key.starCorrectOrder ? { starCorrectOrder: key.starCorrectOrder } : {}),
+                    ...(key.audioScript ? { audioScript: key.audioScript } : {}),
+                  };
+                })
+              );
+            }
+          } else {
+            const errBody = await res.json().catch(() => ({}));
+            if (errBody?.code !== "ADMIN_NOT_CONFIGURED") {
+              toast.error(
+                tr(
+                  "Không thể chấm phần thi này trên máy chủ. Vui lòng thử lại.",
+                  "Could not grade this section on server. Please try again.",
+                  "このパートの採点に失敗しました。もう一度お試しください。"
+                ),
+                {
+                  description: errBody?.error ? `HTTP ${res.status}: ${errBody.error}` : `HTTP ${res.status}`,
+                }
+              );
+              isSubmittingRef.current = false;
+              setIsSubmittingSection(false);
+              return;
+            }
+          }
+        } catch (err) {
+          console.warn("[exam] Server section grading unavailable, using local fallback:", err);
+        }
+      }
+
+      // Local fallback when Firebase Admin is not configured
+      if (!gradedOnServer) {
+        const localKeyMap: Record<string, { correctIndex: number }> = {};
+        for (const q of orderedQuestions) {
+          localKeyMap[q.id] = { correctIndex: q.correctIndex };
+        }
+        newSecResult = computeSectionJLPTScore({
+          questions: orderedQuestions,
+          answers,
+          answerKeyMap: localKeyMap,
+          sectionId: sec,
+          durationSeconds: secElapsed,
+        });
+        const mergedResults: Partial<Record<ExamSectionId, SectionScoreResult>> = {
+          ...sectionResults,
+          [sec]: newSecResult,
+        };
+        const doneSecs = presentSectionsForTimer.filter((s) => Boolean(mergedResults[s]));
+        const allDone =
+          presentSectionsForTimer.length > 0 &&
+          presentSectionsForTimer.every((s) => Boolean(mergedResults[s]));
+        const scaledMax = Math.max(60, presentSectionsForTimer.length * 60);
+        const scaledTotal = doneSecs.reduce(
+          (sum, s) => sum + (mergedResults[s]?.scaledScore ?? 0),
+          0
+        );
+        const passMark =
+          presentSectionsForTimer.length === 3
+            ? getJLPTPassMark(test.level)
+            : Number(test.passScore) || Math.round(scaledMax * 0.55);
+        const allMinPass = doneSecs.every((s) => (mergedResults[s]?.scaledScore ?? 0) >= 19);
+        totalCorrectCount = doneSecs.reduce(
+          (sum, s) => sum + (mergedResults[s]?.correctCount ?? 0),
+          0
+        );
+
+        finalSubmission = {
+          id: `sub-${test.id}-${firebaseUser?.uid || currentUser.id || "std-01"}-${Date.now()}`,
+          testId: test.id,
+          studentId: firebaseUser?.uid || currentUser.id || "std-01",
+          studentCode: currentUser.code || "HV-202601",
+          studentName: currentUser.name || "Học viên Shinme",
+          score: scaledTotal,
+          totalPoints: scaledMax,
+          passed: allDone && scaledTotal >= passMark && allMinPass,
+          durationSeconds: doneSecs.reduce(
+            (sum, s) => sum + (mergedResults[s]?.durationSeconds ?? 0),
+            0
+          ),
+          answers,
+          submittedAt: new Date().toISOString(),
+          sectionResults: mergedResults,
+          completedSections: doneSecs,
+          isComplete: allDone,
+          scaledTotal,
+          scaledMax,
+        };
+        try {
+          await saveTestSubmission(finalSubmission);
+        } catch (err) {
+          console.error("Failed to save local section submission:", err);
+        }
+      }
+
+      if (finalSubmission) {
+        saveAttempt(finalSubmission as unknown as Parameters<typeof saveAttempt>[0]);
+        if (finalSubmission.sectionResults) {
+          setSectionResults(finalSubmission.sectionResults);
+        } else if (newSecResult) {
+          setSectionResults((prev) => ({ ...prev, [sec]: newSecResult! }));
+        }
+      } else if (newSecResult) {
+        setSectionResults((prev) => ({ ...prev, [sec]: newSecResult! }));
+      }
+
+      setCompletedSections((prev) => ({ ...prev, [sec]: true }));
+      setStartNewAttemptFlag(false);
+
+      const isNowComplete = Boolean(finalSubmission?.isComplete);
+      const secScoreText = newSecResult ? `${newSecResult.scaledScore}/${newSecResult.maxScaled}` : "";
+
+      if (isNowComplete && finalSubmission) {
+        try {
+          window.localStorage.removeItem(storageKey);
+        } catch {
+          // ignore
+        }
+        setSubmittedResult({
+          score: finalSubmission.score,
+          totalPoints: finalSubmission.totalPoints,
+          passed: finalSubmission.passed,
+          durationSeconds: finalSubmission.durationSeconds,
+          correctCount: totalCorrectCount,
+          sectionResults: finalSubmission.sectionResults,
+          scaledTotal: finalSubmission.scaledTotal,
+          scaledMax: finalSubmission.scaledMax,
+          isComplete: true,
+        });
+        toast.success(
+          tr(
+            `🎉 Đã hoàn thành cả ${presentSectionsForTimer.length} phần thi! Tổng điểm JLPT ước tính: ${finalSubmission.score}/${finalSubmission.totalPoints}.`,
+            `🎉 Completed all ${presentSectionsForTimer.length} sections! Estimated JLPT total: ${finalSubmission.score}/${finalSubmission.totalPoints}.`,
+            `🎉 全${presentSectionsForTimer.length}パート完了！JLPT推定総合得点：${finalSubmission.score}/${finalSubmission.totalPoints}点。`
+          )
+        );
+      } else if (reason === "audio_end") {
+        toast.warning(
+          tr(
+            `File nghe đã kết thúc! Phần 聴解 đã tự động nộp — Điểm ước tính: ${secScoreText}. Bạn có thể làm tiếp các phần còn lại ngay hoặc để hôm sau.`,
+            `Audio ended! Listening auto-submitted (${secScoreText}). You can take remaining sections now or another day.`,
+            `音声終了！聴解を自動提出しました（${secScoreText}点）。残りのパートはいつでも受験できます。`
+          )
+        );
+      } else if (reason === "timeout") {
+        toast.warning(
+          tr(
+            `Hết giờ phần ${EXAM_SECTION_META[sec].labelJa}! Đã tự động nộp — Điểm ước tính: ${secScoreText}.`,
+            `Time is up for ${EXAM_SECTION_META[sec].labelJa}! Auto-submitted (${secScoreText}).`,
+            `${EXAM_SECTION_META[sec].labelJa}の制限時間終了！自動提出されました（${secScoreText}点）。`
+          )
+        );
+      } else {
+        toast.success(
+          tr(
+            `Đã nộp phần ${EXAM_SECTION_META[sec].labelJa}! Điểm ước tính JLPT: ${secScoreText} (đã lưu — làm tiếp các phần khác hôm nay hoặc hôm sau đều được).`,
+            `Submitted ${EXAM_SECTION_META[sec].labelJa}! Estimated JLPT score: ${secScoreText} (saved — finish other sections anytime).`,
+            `${EXAM_SECTION_META[sec].labelJa}を提出しました！推定得点：${secScoreText}点（保存済み）。`
+          )
+        );
+      }
+
+      isSubmittingRef.current = false;
+      setIsSubmittingSection(false);
+    },
+    [
+      submittedResult,
+      sectionResults,
+      test.choukaiAudioDurationSec,
+      test.id,
+      test.level,
+      test.passScore,
+      officialTimers,
+      sectionRemainingSeconds,
+      orderedQuestions,
+      answers,
+      firebaseUser,
+      currentUser.code,
+      currentUser.name,
+      currentUser.id,
+      startNewAttemptFlag,
+      presentSectionsForTimer,
+      storageKey,
+      tr,
+    ]
+  );
+
   const finalizeSection = useCallback(
     (sec: ExamSectionId, reason: "timeout" | "audio_end" | "manual") => {
-      setCompletedSections((prev) => {
-        if (prev[sec]) return prev;
-        const next = { ...prev, [sec]: true };
-        const allDone = presentSectionsForTimer.every((s) => Boolean(next[s]));
-        if (allDone) {
-          setTimeout(() => handleSubmitExam(true), 0);
-        } else if (reason === "audio_end") {
-          toast.warning(
-            tr(
-              "File nghe JLPT đã kết thúc! Phần 聴解 đã tự động chốt. Hãy hoàn thành các phần còn lại hoặc bấm Nộp bài.",
-              "JLPT audio ended! Listening section is locked. Finish remaining sections or click Submit.",
-              "聴解音声が終了しました！聴解パートを確定しました。残りのパートを解答するか提出してください。"
-            )
-          );
-        } else if (reason === "timeout") {
-          toast.warning(
-            tr(
-              `Hết giờ phần ${EXAM_SECTION_META[sec].labelJa}! Phần này đã được chốt, hãy chuyển sang phần còn lại.`,
-              `Time is up for ${EXAM_SECTION_META[sec].labelJa}! This section is now locked.`,
-              `${EXAM_SECTION_META[sec].labelJa}の制限時間が終了しました。他のパートへ進んでください。`
-            )
-          );
-        }
-        return next;
-      });
+      void handleSubmitSection(sec, reason);
     },
-    [presentSectionsForTimer, handleSubmitExam, tr]
+    [handleSubmitSection]
   );
 
   // Per-section independent countdown timer (only runs for active, started, uncompleted section;
@@ -955,27 +1245,105 @@ export function TestTakeClient({
                 <div className="rounded-xl border border-slate-200 bg-[#FAF8F2] p-3.5">
                   <p className="text-xs font-bold text-slate-500">{tr("Điểm chuẩn", "Pass Mark", "合格基準")}</p>
                   <p className="mt-1 font-mono text-2xl font-extrabold text-[#135E36]">
-                    {test.passScore}{tr("đ", "pts", "点")}
+                    {presentSections.length === 3 ? getJLPTPassMark(test.level) : test.passScore}
+                    {tr("đ", "pts", "点")}
                   </p>
                 </div>
               </div>
+
+              {/* 3-SECTION JLPT SCALED BREAKDOWN (60 / 60 / 60 -> 180) */}
+              {submittedResult.sectionResults &&
+                Object.keys(submittedResult.sectionResults).length > 0 && (
+                  <div className="space-y-3 rounded-2xl border border-emerald-200/80 bg-[#FAF8F2] p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-extrabold text-[#135E36]">
+                        {tr(
+                          "Bảng điểm ước tính theo khung JLPT (Mỗi phần 60 điểm · Điểm liệt 19/60 · Tổng 180 điểm)",
+                          "Estimated JLPT Scaled Breakdown (60 pts/section · Min 19/60 · Total 180)",
+                          "JLPT基準 推定得点内訳（各パート60点満点・基準点19点・合計180点）"
+                        )}
+                      </p>
+                    </div>
+                    <div className="grid gap-3 md:grid-cols-3">
+                      {presentSections.map((sec) => {
+                        const sr = submittedResult.sectionResults?.[sec];
+                        if (!sr) return null;
+                        return (
+                          <div
+                            key={sec}
+                            className={`rounded-xl border bg-white p-3.5 ${
+                              sr.passedSection ? "border-emerald-200" : "border-rose-200"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-jp text-xs font-extrabold text-slate-800">
+                                {EXAM_SECTION_META[sec].shortLabel}
+                              </span>
+                              <span
+                                className={`rounded-full px-2 py-0.5 font-mono text-xs font-extrabold ${
+                                  sr.passedSection
+                                    ? "bg-emerald-50 text-[#135E36]"
+                                    : "bg-rose-50 text-rose-700"
+                                }`}
+                              >
+                                {sr.scaledScore}/{sr.maxScaled}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-xs text-slate-500">
+                              {tr(
+                                `Đúng ${sr.correctCount}/${sr.totalQuestions} câu · Thô ${sr.earnedRaw}/${sr.totalRaw}đ`,
+                                `${sr.correctCount}/${sr.totalQuestions} correct · Raw ${sr.earnedRaw}/${sr.totalRaw}`,
+                                `正答 ${sr.correctCount}/${sr.totalQuestions}問・素点 ${sr.earnedRaw}/${sr.totalRaw}`
+                              )}
+                            </p>
+                            {sr.mondaiBreakdown && sr.mondaiBreakdown.length > 0 && (
+                              <div className="mt-2.5 space-y-1 border-t border-slate-100 pt-2">
+                                {sr.mondaiBreakdown.map((m) => (
+                                  <div
+                                    key={m.mondaiLabel}
+                                    className="flex items-center justify-between gap-2 text-xs"
+                                  >
+                                    <span className="truncate font-jp text-slate-600">
+                                      {m.mondaiLabel}
+                                    </span>
+                                    <span className="shrink-0 font-mono font-bold text-slate-800">
+                                      {m.correctCount}/{m.totalCount}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <button
                   type="button"
                   onClick={() => {
                     setSubmittedResult(null);
+                    setSectionResults({});
+                    setCompletedSections({});
+                    setStartedSections({});
+                    setStartNewAttemptFlag(true);
                     setAnswers({});
                     setFlagged({});
                     setAudioPlays({});
                     setStarSlots({});
                     setRemainingSeconds(test.durationMinutes * 60);
+                    setSectionRemainingSeconds(initialSectionSeconds);
+                    setChoukaiAudioStarted(false);
+                    setChoukaiAudioPlaying(false);
+                    setChoukaiAudioCurrentSec(0);
                     setActiveIndex(0);
                   }}
                   className="inline-flex items-center gap-2 rounded-xl bg-[#135E36] px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#0f4a2a]"
                 >
                   <RotateCcw className="h-4 w-4 text-[#6CC24A]" />
-                  {tr("Làm lại đề thi này", "Retake This Exam", "もう一度受験する")}
+                  {tr("Làm lượt thi mới", "Start New Attempt", "新しく受験する")}
                 </button>
 
                 <Link
@@ -1386,18 +1754,38 @@ export function TestTakeClient({
                   <span>{formatMMSS(activeSectionRemaining)}</span>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleSubmitExam(false)}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#135E36] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#0f4a2a]"
-                >
-                  <Send className="h-3.5 w-3.5 text-[#6CC24A]" />
-                  {tr(
-                    `Nộp bài (${answeredCount}/${orderedQuestions.length})`,
-                    `Submit (${answeredCount}/${orderedQuestions.length})`,
-                    `提出 (${answeredCount}/${orderedQuestions.length})`
-                  )}
-                </button>
+                {sectionResults[activeSection] ? (
+                  <span className="inline-flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-xs font-extrabold text-[#135E36]">
+                    <CheckCircle2 className="h-4 w-4" />
+                    {tr(
+                      `Đã nộp ${EXAM_SECTION_META[activeSection].labelJa}: ${sectionResults[activeSection]!.scaledScore}/60đ`,
+                      `Submitted ${EXAM_SECTION_META[activeSection].labelJa}: ${sectionResults[activeSection]!.scaledScore}/60`,
+                      `提出済み ${EXAM_SECTION_META[activeSection].labelJa}: ${sectionResults[activeSection]!.scaledScore}/60点`
+                    )}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isSubmittingSection}
+                    onClick={() => handleSubmitSection(activeSection, "manual")}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#135E36] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#0f4a2a] disabled:opacity-60"
+                  >
+                    <Send className="h-3.5 w-3.5 text-[#6CC24A]" />
+                    {isSubmittingSection
+                      ? tr("Đang chấm điểm...", "Grading...", "採点中...")
+                      : tr(
+                          `Nộp phần ${EXAM_SECTION_META[activeSection].labelJa} (${
+                            activeSectionItems.filter((i) => answers[i.q.id] !== undefined).length
+                          }/${activeSectionItems.length})`,
+                          `Submit ${EXAM_SECTION_META[activeSection].labelJa} (${
+                            activeSectionItems.filter((i) => answers[i.q.id] !== undefined).length
+                          }/${activeSectionItems.length})`,
+                          `${EXAM_SECTION_META[activeSection].labelJa}を提出 (${
+                            activeSectionItems.filter((i) => answers[i.q.id] !== undefined).length
+                          }/${activeSectionItems.length})`
+                        )}
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -1430,11 +1818,20 @@ export function TestTakeClient({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-slate-500">
                 {tr(
-                  "Chọn phần thi (có thể chọn làm bất kỳ phần nào trước — thời gian chạy riêng từng phần chuẩn JLPT):",
-                  "Choose any section to start first — each section has its own official JLPT timer:",
-                  "パート選択（どのパートからでも開始可能・各パート独立タイマー）："
+                  "Chọn làm & nộp riêng từng phần (nay làm 1 phần, hôm sau làm tiếp phần khác vẫn lưu điểm — đủ 3 phần mới tính tổng /180):",
+                  "Take & submit each section independently (each scored /60 — total /180 unlocks once all 3 are done):",
+                  "パート別に独立受験・提出可能（各60点満点・全3パート完了で180点満点の総合得点を算出）："
                 )}
               </span>
+              {!isLiveTeachingMode && (
+                <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-0.5 font-mono text-xs font-extrabold text-[#135E36]">
+                  {tr(
+                    `Đã nộp ${presentSections.filter((s) => Boolean(sectionResults[s])).length}/${presentSections.length} phần`,
+                    `Submitted ${presentSections.filter((s) => Boolean(sectionResults[s])).length}/${presentSections.length} sections`,
+                    `提出済み ${presentSections.filter((s) => Boolean(sectionResults[s])).length}/${presentSections.length}パート`
+                  )}
+                </span>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {presentSections.map((sec) => {
@@ -1442,7 +1839,8 @@ export function TestTakeClient({
                 const secQs = orderedQuestions.filter((q) => inferQuestionSection(q) === sec);
                 const secDone = secQs.filter((q) => answers[q.id] !== undefined).length;
                 const isCurrentSec = sec === activeSection;
-                const isSecCompleted = Boolean(completedSections[sec]);
+                const secRes = sectionResults[sec];
+                const isSecCompleted = Boolean(completedSections[sec] || secRes);
                 const secTimerVal = sectionRemainingSeconds[sec] ?? 0;
 
                 return (
@@ -1460,25 +1858,41 @@ export function TestTakeClient({
                   >
                     {isSecCompleted && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />}
                     <span className="font-jp">{secMeta.shortLabel}</span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 font-mono text-xs ${
-                        isCurrentSec
-                          ? "bg-white/20 text-white"
-                          : "bg-white text-slate-600"
-                      }`}
-                    >
-                      {secDone}/{secQs.length}
-                    </span>
-                    {!isLiveTeachingMode && (
+                    {secRes ? (
                       <span
-                        className={`rounded-full px-2 py-0.5 font-mono text-xs ${
+                        className={`rounded-full px-2 py-0.5 font-mono text-xs font-extrabold ${
                           isCurrentSec
                             ? "bg-[#6CC24A]/30 text-white"
-                            : "bg-slate-200/70 text-slate-700"
+                            : secRes.passedSection
+                              ? "bg-white text-[#135E36]"
+                              : "bg-rose-100 text-rose-700"
                         }`}
                       >
-                        {formatMMSS(secTimerVal)}
+                        {secRes.scaledScore}/60
                       </span>
+                    ) : (
+                      <>
+                        <span
+                          className={`rounded-full px-2 py-0.5 font-mono text-xs ${
+                            isCurrentSec
+                              ? "bg-white/20 text-white"
+                              : "bg-white text-slate-600"
+                          }`}
+                        >
+                          {secDone}/{secQs.length}
+                        </span>
+                        {!isLiveTeachingMode && (
+                          <span
+                            className={`rounded-full px-2 py-0.5 font-mono text-xs ${
+                              isCurrentSec
+                                ? "bg-[#6CC24A]/30 text-white"
+                                : "bg-slate-200/70 text-slate-700"
+                            }`}
+                          >
+                            {formatMMSS(secTimerVal)}
+                          </span>
+                        )}
+                      </>
                     )}
                   </button>
                 );
@@ -1688,18 +2102,100 @@ export function TestTakeClient({
           </div>
         )}
 
-      {/* COMPLETED SECTION BANNER */}
-      {!isLiveTeachingMode && isCurrentSectionCompleted && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs font-bold text-[#135E36]">
-          <span className="inline-flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            {tr(
-              `Phần ${EXAM_SECTION_META[activeSection].labelJa} đã kết thúc và được chốt đáp án. Bạn có thể chuyển sang các phần còn lại ở trên hoặc bấm Nộp bài.`,
-              `${EXAM_SECTION_META[activeSection].labelJa} is completed and locked. Switch to remaining sections above or click Submit.`,
-              `${EXAM_SECTION_META[activeSection].labelJa}パートは終了・確定済みです。他のパートへ進むか提出してください。`
-            )}
-          </span>
-        </div>
+      {/* COMPLETED SECTION SCORECARD (/60 + PER-MONDAI BREAKDOWN) */}
+      {!isLiveTeachingMode && sectionResults[activeSection] && (
+        (() => {
+          const sr = sectionResults[activeSection]!;
+          const nextRemainingSec = presentSections.find((s) => !sectionResults[s]);
+          return (
+            <div className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl font-mono text-lg font-black ${
+                      sr.passedSection
+                        ? "bg-emerald-50 text-[#135E36]"
+                        : "bg-rose-50 text-rose-700"
+                    }`}
+                  >
+                    {sr.scaledScore}
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-jp text-sm font-extrabold text-slate-900">
+                        {EXAM_SECTION_META[activeSection].shortLabel} —{" "}
+                        {tr(
+                          `Điểm ước tính JLPT: ${sr.scaledScore} / ${sr.maxScaled}`,
+                          `Estimated JLPT Score: ${sr.scaledScore} / ${sr.maxScaled}`,
+                          `JLPT推定得点：${sr.scaledScore} / ${sr.maxScaled}点`
+                        )}
+                      </h3>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
+                          sr.passedSection
+                            ? "bg-emerald-100 text-[#135E36]"
+                            : "bg-rose-100 text-rose-700"
+                        }`}
+                      >
+                        {sr.passedSection
+                          ? tr("Qua điểm liệt (≥19/60)", "Above Min (≥19/60)", "基準点達成 (19点以上)")
+                          : tr("Dưới điểm liệt (<19/60)", "Below Min (<19/60)", "基準点未満 (19点未満)")}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-600">
+                      {tr(
+                        `Đúng ${sr.correctCount}/${sr.totalQuestions} câu · Điểm thô Mondai: ${sr.earnedRaw}/${sr.totalRaw} · Đã lưu lên hệ thống (bạn có thể làm phần tiếp theo ngay hoặc hôm sau).`,
+                        `${sr.correctCount}/${sr.totalQuestions} correct · Raw Mondai: ${sr.earnedRaw}/${sr.totalRaw} · Saved (complete remaining sections anytime).`,
+                        `正答 ${sr.correctCount}/${sr.totalQuestions}問 · 素点 ${sr.earnedRaw}/${sr.totalRaw} · 保存済み（残りのパートはいつでも受験できます）。`
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                {nextRemainingSec && (
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchSection(nextRemainingSec)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#135E36] px-4 py-2 text-xs font-extrabold text-white shadow-2xs hover:bg-[#0f4a2a]"
+                  >
+                    {tr(
+                      `Chuyển sang phần ${EXAM_SECTION_META[nextRemainingSec].labelJa}`,
+                      `Continue to ${EXAM_SECTION_META[nextRemainingSec].labelJa}`,
+                      `${EXAM_SECTION_META[nextRemainingSec].labelJa}へ進む`
+                    )}
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+
+              {sr.mondaiBreakdown && sr.mondaiBreakdown.length > 0 && (
+                <div className="mt-4">
+                  <p className="mb-2 text-xs font-extrabold text-slate-700">
+                    {tr("Chi tiết điểm theo từng Mondai:", "Per-Mondai Breakdown:", "問題別内訳：")}
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                    {sr.mondaiBreakdown.map((m) => (
+                      <div
+                        key={m.mondaiLabel}
+                        className="rounded-xl border border-slate-200/80 bg-[#FAF8F2] px-3 py-2"
+                      >
+                        <p className="truncate font-jp text-xs font-bold text-slate-800">
+                          {m.mondaiLabel}
+                        </p>
+                        <p className="mt-0.5 font-mono text-xs font-extrabold text-[#135E36]">
+                          {m.correctCount}/{m.totalCount} {tr("câu", "Q", "問")}{" "}
+                          <span className="font-normal text-slate-500">
+                            ({m.earnedRaw}/{m.totalRaw}{tr("đ thô", " raw", "点")})
+                          </span>
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()
       )}
 
       {/* SECTION START GATE (students choose any section first; timer begins only when they start it) */}
@@ -2153,9 +2649,27 @@ export function TestTakeClient({
               <div className="grid gap-3 sm:grid-cols-2">
                 {activeQuestion.options.map((opt, optIdx) => {
                   const isSelected = answers[activeQuestion.id] === optIdx;
+                  const isSectionGraded = Boolean(sectionResults[activeSection]) && !isLiveTeachingMode;
+                  const isCorrectOpt = isSectionGraded && activeQuestion.correctIndex === optIdx;
+                  const isWrongSelected =
+                    isSectionGraded && isSelected && activeQuestion.correctIndex !== optIdx;
                   const currentSlots =
                     starSlots[activeQuestion.id] ?? [null, null, null, null];
                   const slotOrder = currentSlots.indexOf(optIdx);
+
+                  let cardCls =
+                    "border-slate-200 bg-white text-slate-800 hover:border-[#135E36]/40 hover:bg-slate-50/60";
+                  let badgeCls = "bg-slate-100 text-slate-700";
+                  if (isCorrectOpt) {
+                    cardCls = "border-emerald-500 bg-emerald-50 font-bold text-[#135E36] shadow-xs";
+                    badgeCls = "bg-[#135E36] text-white";
+                  } else if (isWrongSelected) {
+                    cardCls = "border-rose-400 bg-rose-50 font-bold text-rose-800 shadow-xs";
+                    badgeCls = "bg-rose-600 text-white";
+                  } else if (isSelected) {
+                    cardCls = "border-[#135E36] bg-emerald-50/90 font-bold text-[#135E36] shadow-xs";
+                    badgeCls = "bg-[#135E36] text-white";
+                  }
 
                   return (
                     <button
@@ -2168,19 +2682,11 @@ export function TestTakeClient({
                           handleSelectOption(activeQuestion.id, optIdx);
                         }
                       }}
-                      className={`flex items-center justify-between gap-3 rounded-2xl border p-4 text-left font-jp text-base transition ${
-                        isSelected
-                          ? "border-[#135E36] bg-emerald-50/90 font-bold text-[#135E36] shadow-xs"
-                          : "border-slate-200 bg-white text-slate-800 hover:border-[#135E36]/40 hover:bg-slate-50/60"
-                      }`}
+                      className={`flex items-center justify-between gap-3 rounded-2xl border p-4 text-left font-jp text-base transition ${cardCls}`}
                     >
                       <div className="flex items-center gap-3">
                         <span
-                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl font-mono text-xs font-extrabold ${
-                            isSelected
-                              ? "bg-[#135E36] text-white"
-                              : "bg-slate-100 text-slate-700"
-                          }`}
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl font-mono text-xs font-extrabold ${badgeCls}`}
                         >
                           {["1", "2", "3", "4"][optIdx]}
                         </span>
@@ -2198,7 +2704,13 @@ export function TestTakeClient({
                               : ""}
                           </span>
                         )}
-                        {isSelected && (
+                        {isCorrectOpt && (
+                          <CheckCircle2 className="h-5 w-5 shrink-0 text-[#135E36]" />
+                        )}
+                        {isWrongSelected && (
+                          <XCircle className="h-5 w-5 shrink-0 text-rose-600" />
+                        )}
+                        {!isSectionGraded && isSelected && (
                           <CheckCircle2 className="h-5 w-5 shrink-0 text-[#135E36]" />
                         )}
                       </div>
@@ -2206,6 +2718,17 @@ export function TestTakeClient({
                   );
                 })}
               </div>
+
+              {Boolean(sectionResults[activeSection]) &&
+                !isLiveTeachingMode &&
+                activeQuestion.explanation && (
+                  <div className="rounded-xl border border-emerald-200/80 bg-[#FAF8F2] p-3.5 text-xs text-slate-700">
+                    <span className="font-extrabold text-[#135E36]">
+                      {tr("Giải thích: ", "Explanation: ", "解説：")}
+                    </span>
+                    <FuriganaText text={activeQuestion.explanation} />
+                  </div>
+                )}
             </div>
           )}
 

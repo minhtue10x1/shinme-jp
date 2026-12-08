@@ -218,6 +218,35 @@ export type StudentTestAttempt = {
   durationSeconds: number;
   submittedAt: string;
   answers: Record<string, number>;
+  sectionResults?: Partial<
+    Record<
+      ExamSectionId,
+      {
+        sectionId: ExamSectionId;
+        scaledScore: number;
+        maxScaled: number;
+        sectionalPassMark: number;
+        passedSection: boolean;
+        earnedRaw: number;
+        totalRaw: number;
+        correctCount: number;
+        totalQuestions: number;
+        durationSeconds: number;
+        submittedAt: string;
+        mondaiBreakdown: Array<{
+          mondaiLabel: string;
+          correctCount: number;
+          totalCount: number;
+          earnedRaw: number;
+          totalRaw: number;
+        }>;
+      }
+    >
+  >;
+  completedSections?: ExamSectionId[];
+  isComplete?: boolean;
+  scaledTotal?: number;
+  scaledMax?: number;
 };
 
 /* ------------------------------------------------------------------

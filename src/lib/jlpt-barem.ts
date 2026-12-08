@@ -1,8 +1,36 @@
 import baremData from "../../JLPT-barem.json";
-import type { MondaiType } from "@/lib/test-center-store";
+import {
+  inferQuestionSection,
+  type ExamSectionId,
+  type MondaiType,
+  type TestQuestion,
+} from "@/lib/test-center-store";
 
 export type JLPTSkill = "vocabulary" | "grammar" | "reading" | "listening";
 export type JLPTLevelKey = "N5" | "N4" | "N3" | "N2" | "N1";
+
+export type MondaiScoreBreakdown = {
+  mondaiLabel: string;
+  correctCount: number;
+  totalCount: number;
+  earnedRaw: number;
+  totalRaw: number;
+};
+
+export type SectionScoreResult = {
+  sectionId: ExamSectionId;
+  scaledScore: number; // 0..60
+  maxScaled: number; // 60
+  sectionalPassMark: number; // 19
+  passedSection: boolean;
+  earnedRaw: number;
+  totalRaw: number;
+  correctCount: number;
+  totalQuestions: number;
+  durationSeconds: number;
+  submittedAt: string;
+  mondaiBreakdown: MondaiScoreBreakdown[];
+};
 
 type MondaiConfig = {
   mondai: number;
@@ -95,4 +123,91 @@ export function resolveQuestionPoints(params: {
     return passageLen > 280 ? 3 : 2;
   }
   return 1;
+}
+
+/** Official JLPT overall pass mark (out of 180) by level. */
+export function getJLPTPassMark(level?: string): number {
+  const lvl = (level || "N3").toUpperCase() as JLPTLevelKey;
+  if (lvl in LEVELS) {
+    return LEVELS[lvl].pass_mark;
+  }
+  return 95;
+}
+
+/**
+ * Computes an authentic JLPT estimated scaled score (0..60) for a single exam section
+ * (`goi`, `bunpou_dokkai`, or `choukai`) by aggregating raw Mondai weights and
+ * scaling to 60: `Math.round((earnedRaw / totalRaw) * 60)`.
+ */
+export function computeSectionJLPTScore(params: {
+  questions: TestQuestion[];
+  answers: Record<string, number>;
+  answerKeyMap: Record<string, { correctIndex: number }>;
+  sectionId: ExamSectionId;
+  durationSeconds: number;
+  submittedAt?: string;
+}): SectionScoreResult {
+  const { questions, answers, answerKeyMap, sectionId, durationSeconds } = params;
+  const sectionQuestions = questions.filter((q) => inferQuestionSection(q) === sectionId);
+
+  const mondaiOrder: string[] = [];
+  const mondaiMap = new Map<string, MondaiScoreBreakdown>();
+
+  let earnedRaw = 0;
+  let totalRaw = 0;
+  let correctCount = 0;
+
+  for (const q of sectionQuestions) {
+    const pts = Math.max(1, Number(q.points) || 1);
+    const label = (q.mondaiLabel || "問題").trim() || "問題";
+
+    if (!mondaiMap.has(label)) {
+      mondaiOrder.push(label);
+      mondaiMap.set(label, {
+        mondaiLabel: label,
+        correctCount: 0,
+        totalCount: 0,
+        earnedRaw: 0,
+        totalRaw: 0,
+      });
+    }
+    const bucket = mondaiMap.get(label)!;
+    bucket.totalCount += 1;
+    bucket.totalRaw += pts;
+    totalRaw += pts;
+
+    const chosen = answers[q.id];
+    const key = answerKeyMap[q.id];
+    if (
+      typeof chosen === "number" &&
+      Number.isInteger(chosen) &&
+      key &&
+      chosen === key.correctIndex
+    ) {
+      earnedRaw += pts;
+      correctCount += 1;
+      bucket.earnedRaw += pts;
+      bucket.correctCount += 1;
+    }
+  }
+
+  const maxScaled = 60;
+  const sectionalPassMark = 19;
+  const scaledScore =
+    totalRaw > 0 ? Math.min(maxScaled, Math.round((earnedRaw / totalRaw) * maxScaled)) : 0;
+
+  return {
+    sectionId,
+    scaledScore,
+    maxScaled,
+    sectionalPassMark,
+    passedSection: scaledScore >= sectionalPassMark,
+    earnedRaw,
+    totalRaw,
+    correctCount,
+    totalQuestions: sectionQuestions.length,
+    durationSeconds: Math.max(0, Math.floor(durationSeconds || 0)),
+    submittedAt: params.submittedAt || new Date().toISOString(),
+    mondaiBreakdown: mondaiOrder.map((k) => mondaiMap.get(k)!),
+  };
 }
