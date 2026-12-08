@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAdminAuth, getAdminDb, isFirebaseAdminConfigured } from "@/lib/firebase-admin";
 import type { JLPTTestDoc, TestAnswerKeyDoc, TestAnswerKeyEntry, TestSubmissionDoc } from "@/lib/db/schema";
-import { inferQuestionSection } from "@/lib/test-center-store";
+import { inferQuestionSection } from "@/lib/jlpt-barem";
 
 export const runtime = "nodejs";
 

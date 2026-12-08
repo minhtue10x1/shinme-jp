@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
 import { getAdminAuth, getAdminDb, getAdminInitError, isFirebaseAdminConfigured } from "@/lib/firebase-admin";
 import type { JLPTTestDoc, TestAnswerKeyDoc, TestAnswerKeyEntry, TestSubmissionDoc } from "@/lib/db/schema";
-import { inferQuestionSection, type ExamSectionId } from "@/lib/test-center-store";
-import { computeSectionJLPTScore, getJLPTPassMark, type SectionScoreResult } from "@/lib/jlpt-barem";
+import type { ExamSectionId } from "@/lib/test-center-store";
+import {
+  computeSectionJLPTScore,
+  getJLPTPassMark,
+  inferQuestionSection,
+  type SectionScoreResult,
+} from "@/lib/jlpt-barem";
 
 export const runtime = "nodejs";
 

@@ -1,10 +1,29 @@
 import baremData from "../../JLPT-barem.json";
-import {
-  inferQuestionSection,
-  type ExamSectionId,
-  type MondaiType,
-  type TestQuestion,
+import type {
+  ExamSectionId,
+  MondaiType,
+  TestQuestion,
 } from "@/lib/test-center-store";
+
+/**
+ * Pure server+client helper to classify a JLPT question into one of the 3 official exam sections.
+ * Lives outside `"use client"` modules so API route handlers can call it safely on the server.
+ */
+export function inferQuestionSection(
+  q: Pick<TestQuestion, "section" | "type" | "mondaiLabel" | "grammarPoint">
+): ExamSectionId {
+  if (q.section === "goi" || q.section === "bunpou_dokkai" || q.section === "choukai") {
+    return q.section;
+  }
+  if (q.type === "choukai") return "choukai";
+  if (q.type === "dokkai" || q.type === "star") return "bunpou_dokkai";
+  const text = `${q.mondaiLabel || ""} ${q.grammarPoint || ""}`.toLowerCase();
+  if (/(聴解|choukai|chokai|nghe hiểu|listening)/i.test(text)) return "choukai";
+  if (/(文法|読解|bunpou|dokkai|ngữ pháp|đọc hiểu|grammar|reading|dấu sao|並べ替え)/i.test(text)) {
+    return "bunpou_dokkai";
+  }
+  return "goi";
+}
 
 export type JLPTSkill = "vocabulary" | "grammar" | "reading" | "listening";
 export type JLPTLevelKey = "N5" | "N4" | "N3" | "N2" | "N1";
