@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useRole } from "@/lib/role-context";
 import { useTranslation } from "@/lib/i18n/context";
+import { getJLPTDisplayMaxScore } from "@/lib/jlpt-barem";
 import {
   getAllTests,
   getTestsByClass,
@@ -137,7 +138,7 @@ export default function GradebookPage() {
         studentName: st.fullName,
         email: st.email,
         score: bestSub ? bestSub.score : null,
-        totalPoints: activeTest.totalPoints,
+        totalPoints: getJLPTDisplayMaxScore(activeTest),
         passed: bestSub ? bestSub.passed : false,
         durationSeconds: bestSub ? bestSub.durationSeconds : null,
         submittedAt: bestSub ? bestSub.submittedAt : null,
@@ -158,7 +159,7 @@ export default function GradebookPage() {
           studentName: sub.studentName,
           email: "hocvien@shinme.edu.vn",
           score: sub.score,
-          totalPoints: sub.totalPoints,
+          totalPoints: getJLPTDisplayMaxScore(activeTest),
           passed: sub.passed,
           durationSeconds: sub.durationSeconds,
           submittedAt: sub.submittedAt,
@@ -425,9 +426,9 @@ export default function GradebookPage() {
               {activeTest && (
                 <span className="rounded-full bg-shinme-bg px-3 py-1 font-mono text-xs font-bold text-shinme-primary border border-shinme-line">
                   {tr(
-                    `Chuẩn đạt: ${activeTest.passScore}/${activeTest.totalPoints} điểm`,
-                    `Passing score: ${activeTest.passScore}/${activeTest.totalPoints} pts`,
-                    `合格基準：${activeTest.passScore}/${activeTest.totalPoints}点`
+                    `Chuẩn đạt: ${activeTest.passScore}/${getJLPTDisplayMaxScore(activeTest)} điểm`,
+                    `Passing score: ${activeTest.passScore}/${getJLPTDisplayMaxScore(activeTest)} pts`,
+                    `合格基準：${activeTest.passScore}/${getJLPTDisplayMaxScore(activeTest)}点`
                   )}
                 </span>
               )}
@@ -455,7 +456,7 @@ export default function GradebookPage() {
                 <p className="mt-1 font-mono text-2xl font-black text-shinme-primary">
                   {classAvgScore}
                   <span className="text-xs font-normal text-shinme-muted">
-                    /{activeTest.totalPoints}{tr("đ", " pts", "点")}
+                    /{getJLPTDisplayMaxScore(activeTest)}{tr("đ", " pts", "点")}
                   </span>
                 </p>
                 <p className="mt-1 text-xs text-shinme-muted">

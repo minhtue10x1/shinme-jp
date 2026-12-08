@@ -60,6 +60,7 @@ import {
   type ChoukaiScriptCue,
 } from "@/lib/test-center-store";
 import { JLPT_N3_2025_07_TEST } from "@/data/jlpt-n3-2025-07";
+import { getJLPTDisplayMaxScore } from "@/lib/jlpt-barem";
 
 const MONDAI_META: Record<
   MondaiType,
@@ -795,8 +796,8 @@ function SenseiTestCreateContent() {
       ...(choukaiTranscript.length > 0 ? { choukaiTranscript } : {}),
       deadline,
       maxAttempts: Number(maxAttempts) || 0,
-      passScore: Number(passScore) || 60,
-      totalPoints,
+      passScore: Number(passScore) || 95,
+      totalPoints: getJLPTDisplayMaxScore({ totalPoints, questions, sectionTimers }),
       shuffleQuestions,
       createdBy: `${(targetClass as any).senseiName || (targetClass as any).sensei || "Sensei"}`,
       createdAt: new Date().toISOString().slice(0, 10),

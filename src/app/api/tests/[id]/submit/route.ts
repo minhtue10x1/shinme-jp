@@ -3,8 +3,8 @@ import { getAdminAuth, getAdminDb, getAdminInitError, isFirebaseAdminConfigured 
 import type { JLPTTestDoc, TestAnswerKeyDoc, TestAnswerKeyEntry, TestSubmissionDoc } from "@/lib/db/schema";
 import type { ExamSectionId } from "@/lib/test-center-store";
 import {
+  computeOfficialJLPTScores,
   computeSectionJLPTScore,
-  getJLPTPassMark,
   inferQuestionSection,
   type SectionScoreResult,
 } from "@/lib/jlpt-barem";
@@ -189,20 +189,26 @@ export async function POST(
       availableSections.length > 0 &&
       availableSections.every((sec) => Boolean(mergedSectionResults[sec]));
 
-    const scaledMax = Math.max(60, availableSections.length * 60);
-    const scaledTotal = completedSections.reduce(
-      (sum, sec) => sum + (mergedSectionResults[sec]?.scaledScore ?? 0),
-      0
-    );
+    // Official JLPT 3-bucket scoring:
+    // - 言語知識 (Goi + Bunpou): /60 (unlocked when BOTH goi & bunpou_dokkai are submitted)
+    // - 読解 (Dokkai): /60 (unlocked when bunpou_dokkai is submitted)
+    // - 聴解 (Choukai): /60 (unlocked when choukai is submitted)
+    // - Total: /180 (unlocked only when all sections are submitted)
+    const jlptScores = computeOfficialJLPTScores({
+      questions,
+      answers: mergedAnswers,
+      answerKeyMap,
+      completedSections,
+      level: testDoc.level,
+    });
 
-    const officialPassMark =
-      availableSections.length === 3
-        ? getJLPTPassMark(testDoc.level)
-        : Number(testDoc.passScore) || Math.round(scaledMax * 0.55);
-    const allSectionsPassedMin = completedSections.every(
-      (sec) => (mergedSectionResults[sec]?.scaledScore ?? 0) >= 19
-    );
-    const passed = isComplete && scaledTotal >= officialPassMark && allSectionsPassedMin;
+    const scaledMax = jlptScores.totalMax; // 180 for full JLPT
+    const partialUnlockedSum =
+      (jlptScores.langKnowledge?.scaledScore ?? 0) +
+      (jlptScores.reading?.scaledScore ?? 0) +
+      (jlptScores.listening?.scaledScore ?? 0);
+    const scaledTotal = isComplete ? (jlptScores.totalScaled ?? partialUnlockedSum) : partialUnlockedSum;
+    const passed = isComplete ? jlptScores.passed : false;
 
     const totalDurationSeconds = completedSections.reduce(
       (sum, sec) => sum + (mergedSectionResults[sec]?.durationSeconds ?? 0),
@@ -228,9 +234,10 @@ export async function POST(
       answers: mergedAnswers,
       submittedAt: nowIso,
       sectionResults: mergedSectionResults,
+      jlptScores,
       completedSections,
       isComplete,
-      scaledTotal,
+      ...(jlptScores.totalScaled !== null ? { scaledTotal: jlptScores.totalScaled } : {}),
       scaledMax,
     };
 

@@ -28,6 +28,7 @@ import { useTranslation } from "@/lib/i18n/context";
 import { getAllTests, getTestsByClass, getAllSubmissions, getSubmissionsByStudent, getClasses, saveTestDoc } from "@/lib/db/services";
 import type { JLPTTestDoc, TestSubmissionDoc, ClassDoc } from "@/lib/db/schema";
 import { JLPT_N3_2025_07_TEST } from "@/data/jlpt-n3-2025-07";
+import { getJLPTDisplayMaxScore } from "@/lib/jlpt-barem";
 import { toast } from "sonner";
 
 export default function TestsHubPage() {
@@ -414,7 +415,7 @@ export default function TestsHubPage() {
                       <span className="inline-flex items-center gap-1">
                         <Award className="size-3.5 text-shinme-primary" /> {tr("Điểm đạt:", "Pass score:", "合格点：")}{" "}
                         <strong className="tabular text-shinme-ink">
-                          {test.passScore}/{test.totalPoints} {tr("điểm", "pts", "点")}
+                          {test.passScore}/{getJLPTDisplayMaxScore(test)} {tr("điểm", "pts", "点")}
                         </strong>
                       </span>
                       {test.deadline && (

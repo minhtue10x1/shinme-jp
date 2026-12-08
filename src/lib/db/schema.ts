@@ -6,7 +6,7 @@ import type {
   ChoukaiAudioMarker,
   ChoukaiScriptCue,
 } from "@/lib/test-center-store";
-import type { SectionScoreResult } from "@/lib/jlpt-barem";
+import type { JLPTOfficialScores, SectionScoreResult } from "@/lib/jlpt-barem";
 import type { RoleId } from "@/lib/role-context";
 
 /* =====================================================================
@@ -123,8 +123,10 @@ export type TestSubmissionDoc = {
   durationSeconds: number;
   answers: Record<string, number>;
   submittedAt: string;
-  /** Independent per-section JLPT scaled results (each 0..60 with per-Mondai breakdown) */
+  /** Independent per-section results (correct/total + Mondai breakdown) */
   sectionResults?: Partial<Record<ExamSectionId, SectionScoreResult>>;
+  /** Official JLPT 3-bucket scaled scores (Goi+Bunpou /60, Dokkai /60, Choukai /60 -> Total /180) */
+  jlptScores?: JLPTOfficialScores;
   /** Which sections have been submitted so far in this attempt */
   completedSections?: ExamSectionId[];
   /** True once all available sections in this exam have been submitted */

@@ -1442,7 +1442,7 @@ export const JLPT_N3_2025_07_TEST: JLPTTest = {
   deadline: "2026-12-31T23:59",
   maxAttempts: 0,
   passScore: 95,
-  totalPoints: TOTAL_POINTS,
+  totalPoints: 180,
   shuffleQuestions: false,
   createdBy: "Shinme Sensei",
   createdAt: "2026-12-08T00:00:00.000Z",
