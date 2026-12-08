@@ -284,6 +284,7 @@ export function TestTakeClient({
   );
   const [showSyncedScript, setShowSyncedScript] = useState(true);
   const [showScriptVi, setShowScriptVi] = useState(true);
+  const [scriptOffsetSec, setScriptOffsetSec] = useState(0);
   const activeCueRef = useRef<HTMLButtonElement | null>(null);
   const [restoredFromStorage, setRestoredFromStorage] = useState(false);
   const [sectionResults, setSectionResults] = useState<
@@ -1163,9 +1164,10 @@ export function TestTakeClient({
     }, 450);
   };
 
+  const effectiveAudioSec = choukaiAudioCurrentSec - scriptOffsetSec;
   const activeCueId =
     choukaiTranscript.find(
-      (c) => choukaiAudioCurrentSec >= c.startSec && choukaiAudioCurrentSec < c.endSec
+      (c) => effectiveAudioSec >= c.startSec && effectiveAudioSec < c.endSec
     )?.id ?? null;
 
   useEffect(() => {
@@ -2306,7 +2308,29 @@ export function TestTakeClient({
                           `音声同期スクリプト（全${choukaiTranscript.length}行・クリックで再生位置へ移動）`
                         )}
                       </span>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-xs">
+                          <span className="font-bold text-slate-500">
+                            {tr("Chỉnh lệch:", "Sync:", "ズレ調整:")}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setScriptOffsetSec((v) => v - 2)}
+                            className="rounded px-1 font-mono font-bold text-slate-700 hover:bg-slate-200"
+                          >
+                            -2s
+                          </button>
+                          <span className="min-w-8 text-center font-mono font-extrabold text-[#135E36]">
+                            {scriptOffsetSec >= 0 ? `+${scriptOffsetSec}s` : `${scriptOffsetSec}s`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setScriptOffsetSec((v) => v + 2)}
+                            className="rounded px-1 font-mono font-bold text-slate-700 hover:bg-slate-200"
+                          >
+                            +2s
+                          </button>
+                        </div>
                         <button
                           type="button"
                           onClick={() => setShowScriptVi((v) => !v)}
@@ -2341,7 +2365,9 @@ export function TestTakeClient({
                               key={cue.id}
                               ref={isActive ? activeCueRef : undefined}
                               type="button"
-                              onClick={() => handleSeekChoukaiTo(cue.startSec)}
+                              onClick={() =>
+                                handleSeekChoukaiTo(Math.max(0, cue.startSec + scriptOffsetSec))
+                              }
                               className={`flex w-full items-start gap-2.5 rounded-xl border px-3 py-2 text-left transition ${
                                 isActive
                                   ? "border-[#135E36] bg-emerald-50 shadow-2xs"

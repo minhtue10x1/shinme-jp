@@ -16,8 +16,37 @@ type QuestionHint = {
 type AnalyzePayload = {
   audioUrl?: string;
   level?: string;
+  audioDurationSec?: number;
   questions?: QuestionHint[];
 };
+
+function parseTimestampToSec(raw: string | number | undefined): number | null {
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return Math.max(0, Math.round(raw));
+  }
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parts = trimmed.split(":").map((p) => Number(p.trim()));
+  if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
+  if (parts.length === 2) {
+    return Math.round(parts[0] * 60 + parts[1]);
+  }
+  if (parts.length === 3) {
+    return Math.round(parts[0] * 3600 + parts[1] * 60 + parts[2]);
+  }
+  if (parts.length === 1) {
+    return Math.round(parts[0]);
+  }
+  return null;
+}
+
+function formatSecToMMSS(sec: number): string {
+  const safe = Math.max(0, Math.round(sec));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
 
 const RESPONSE_SCHEMA = {
   type: Type.OBJECT,
@@ -25,7 +54,7 @@ const RESPONSE_SCHEMA = {
     markers: {
       type: Type.ARRAY,
       description:
-        "Ordered list of exact start timestamps (in seconds) for each JLPT Choukai Mondai / numbered question (e.g. 問題1・1番, 問題1・2番, 問題2・1番...).",
+        "Ordered list of exact MM:SS timestamps for each JLPT Choukai Mondai / numbered question announcement (e.g. 問題1・1番 at '01:14', 問題1・2番 at '02:38').",
       items: {
         type: Type.OBJECT,
         properties: {
@@ -45,36 +74,36 @@ const RESPONSE_SCHEMA = {
             type: Type.STRING,
             description: "Matching question ID from the provided list if available, else empty string",
           },
-          startSec: {
-            type: Type.NUMBER,
-            description: "Start timestamp in seconds from beginning of audio (e.g. 74 for 01:14)",
+          startTime: {
+            type: Type.STRING,
+            description: "EXACT wall-clock timestamp in MM:SS format (e.g. '01:14', '23:05') when this question begins (when the chime/number 'いちばん/にばん' is announced).",
           },
-          endSec: {
-            type: Type.NUMBER,
-            description: "End timestamp in seconds for this question",
+          endTime: {
+            type: Type.STRING,
+            description: "EXACT wall-clock timestamp in MM:SS format when this question finishes.",
           },
         },
-        required: ["label", "mondaiLabel", "questionNumber", "startSec"],
+        required: ["label", "mondaiLabel", "questionNumber", "startTime"],
       },
     },
     transcript: {
       type: Type.ARRAY,
       description:
-        "Time-synced Japanese dialogue/monologue lines for Sensei live teaching & karaoke highlight.",
+        "Time-synced Japanese dialogue/monologue lines using EXACT MM:SS wall-clock timestamps matching the real audio playback timeline.",
       items: {
         type: Type.OBJECT,
         properties: {
-          startSec: {
-            type: Type.NUMBER,
-            description: "Exact start second of this spoken utterance",
+          startTime: {
+            type: Type.STRING,
+            description: "EXACT wall-clock start timestamp in MM:SS format (e.g. '01:18', '14:32')",
           },
-          endSec: {
-            type: Type.NUMBER,
-            description: "Exact end second of this spoken utterance",
+          endTime: {
+            type: Type.STRING,
+            description: "EXACT wall-clock end timestamp in MM:SS format (e.g. '01:24', '14:38')",
           },
           speaker: {
             type: Type.STRING,
-            description: "Speaker label in Japanese: '男', '女', 'アナウンス', '先生', etc.",
+            description: "Speaker label in Japanese: '男', '女', 'アナウンス', '質問'",
           },
           textJa: {
             type: Type.STRING,
@@ -85,7 +114,7 @@ const RESPONSE_SCHEMA = {
             description: "Concise natural Vietnamese translation for Sensei explanation",
           },
         },
-        required: ["startSec", "endSec", "speaker", "textJa", "textVi"],
+        required: ["startTime", "endTime", "speaker", "textJa", "textVi"],
       },
     },
   },
@@ -210,20 +239,35 @@ export async function POST(request: Request) {
           ].join("\n")
         : "";
 
+    const totalDurSec =
+      typeof body.audioDurationSec === "number" && Number.isFinite(body.audioDurationSec) && body.audioDurationSec > 0
+        ? Math.round(body.audioDurationSec)
+        : 0;
+
     const prompt = [
       `You are an expert JLPT ${body.level || "N3"} Listening (聴解) audio indexer and transcriber for a Japanese language school.`,
-      "Listen carefully to the ENTIRE audio track from start to end.",
+      "Listen carefully to the ENTIRE audio track from 00:00 to the very end.",
+      totalDurSec > 0
+        ? `TOTAL AUDIO DURATION: ${formatSecToMMSS(totalDurSec)} (${totalDurSec} seconds). Every timestamp MUST align accurately with this exact wall-clock timeline (00:00 to ${formatSecToMMSS(totalDurSec)}).`
+        : "",
       "",
-      "TASKS:",
-      "1. `markers`: Identify the EXACT start timestamp (in seconds, e.g. 74 for 01:14) for EVERY Mondai question announcement (e.g. '1番', '2番', ... inside 問題1, 問題2, 問題3, 問題4, 問題5). Use concise Japanese labels like '問題1・1番', '問題2・1番'. Skip the practice example ('例') or label it '問題1・例' if needed, and always include all numbered test questions.",
-      "2. `transcript`: Provide an accurate, time-synced Japanese transcript of the spoken dialogues/questions with `startSec`, `endSec`, `speaker` ('男', '女', 'アナウンス', '質問'), `textJa` (natural Japanese), and `textVi` (concise Vietnamese translation).",
-      "3. Ensure all `startSec` and `endSec` values are strictly non-negative numbers in chronological order and match the real audio timeline accurately so a teacher can click any line to seek the audio.",
+      "CRITICAL TIMING ACCURACY RULES (VERY IMPORTANT):",
+      "- ALWAYS use exact wall-clock `MM:SS` timestamps (e.g. '01:14', '15:42', '39:08') — NEVER omit or compress silent pauses!",
+      "- JLPT Choukai audio contains long silent thinking pauses (5–15 seconds between questions, plus 10–20 seconds of reading-time silence before each question in 問題2, plus intro music/instructions). You MUST preserve the real elapsed time across ALL silences so timestamps do NOT drift earlier!",
+      "- For `markers`: anchor each marker at the EXACT `MM:SS` when the announcer says the question number ('いちばん', 'にばん', 'さんばん'...) or chimes into that question. Include every numbered question across 問題1, 問題2, 問題3, 問題4, 問題5.",
+      "- For `transcript`: break each dialogue/question into natural spoken turns (speaker: '男', '女', 'アナウンス', '質問') with exact `startTime` and `endTime` in `MM:SS` format, faithful Japanese (`textJa`), and concise Vietnamese (`textVi`).",
+      "- Keep all timestamps strictly chronological and never exceed the audio duration.",
       hintText,
     ]
       .filter(Boolean)
       .join("\n");
 
-    const modelCandidates = await resolveActiveGeminiModels(ai);
+    // For precise audio timestamping, prioritize full Flash & Pro models BEFORE flash-lite
+    const allActive = await resolveActiveGeminiModels(ai);
+    const fullFlash = allActive.filter((m) => m.includes("flash") && !m.includes("lite"));
+    const proModels = allActive.filter((m) => m.includes("pro"));
+    const liteModels = allActive.filter((m) => m.includes("lite"));
+    const modelCandidates = Array.from(new Set([...fullFlash, ...proModels, ...liteModels]));
 
     let rawText = "";
     let lastError = "";
@@ -244,7 +288,7 @@ export async function POST(request: Request) {
           config: {
             responseMimeType: "application/json",
             responseSchema: RESPONSE_SCHEMA,
-            temperature: 0.1,
+            temperature: 0,
           },
         });
         rawText = response.text || "";
@@ -270,10 +314,14 @@ export async function POST(request: Request) {
         mondaiLabel?: string;
         questionNumber?: number;
         questionId?: string;
+        startTime?: string;
+        endTime?: string;
         startSec?: number;
         endSec?: number;
       }>;
       transcript?: Array<{
+        startTime?: string;
+        endTime?: string;
         startSec?: number;
         endSec?: number;
         speaker?: string;
@@ -282,43 +330,43 @@ export async function POST(request: Request) {
       }>;
     };
 
+    const clampSec = (s: number) => (totalDurSec > 0 ? Math.min(totalDurSec, Math.max(0, s)) : Math.max(0, s));
+
     const markers: ChoukaiAudioMarker[] = (parsed.markers || [])
-      .filter((m) => typeof m.startSec === "number" && Number.isFinite(m.startSec))
-      .map((m, i) => ({
-        id: `mk-${i + 1}`,
-        label: (m.label || `問題・${i + 1}番`).trim(),
-        mondaiLabel: (m.mondaiLabel || "問題1").trim(),
-        questionNumber: typeof m.questionNumber === "number" ? m.questionNumber : i + 1,
-        ...(m.questionId?.trim() ? { questionId: m.questionId.trim() } : {}),
-        startSec: Math.max(0, Math.round(m.startSec!)),
-        ...(typeof m.endSec === "number" && Number.isFinite(m.endSec)
-          ? { endSec: Math.max(0, Math.round(m.endSec)) }
-          : {}),
-      }))
+      .map<ChoukaiAudioMarker | null>((m, i) => {
+        const start = parseTimestampToSec(m.startTime ?? m.startSec);
+        if (start === null) return null;
+        const end = parseTimestampToSec(m.endTime ?? m.endSec);
+        return {
+          id: `mk-${i + 1}`,
+          label: (m.label || `問題・${i + 1}番`).trim(),
+          mondaiLabel: (m.mondaiLabel || "問題1").trim(),
+          questionNumber: typeof m.questionNumber === "number" ? m.questionNumber : i + 1,
+          ...(m.questionId?.trim() ? { questionId: m.questionId.trim() } : {}),
+          startSec: clampSec(start),
+          ...(end !== null && end > start ? { endSec: clampSec(end) } : {}),
+        };
+      })
+      .filter((m): m is ChoukaiAudioMarker => m !== null)
       .sort((a, b) => a.startSec - b.startSec);
 
     const transcript: ChoukaiScriptCue[] = (parsed.transcript || [])
-      .filter(
-        (c) =>
-          typeof c.startSec === "number" &&
-          Number.isFinite(c.startSec) &&
-          Boolean(c.textJa?.trim())
-      )
-      .map((c, i) => {
-        const s = Math.max(0, Math.round(c.startSec!));
-        const e =
-          typeof c.endSec === "number" && Number.isFinite(c.endSec) && c.endSec > s
-            ? Math.round(c.endSec)
-            : s + 4;
+      .map<ChoukaiScriptCue | null>((c, i) => {
+        const start = parseTimestampToSec(c.startTime ?? c.startSec);
+        if (start === null || !c.textJa?.trim()) return null;
+        const parsedEnd = parseTimestampToSec(c.endTime ?? c.endSec);
+        const s = clampSec(start);
+        const e = parsedEnd !== null && parsedEnd > s ? clampSec(parsedEnd) : clampSec(s + 4);
         return {
           id: `cue-${i + 1}`,
           startSec: s,
           endSec: e,
           speaker: (c.speaker || "アナウンス").trim(),
-          textJa: c.textJa!.trim(),
+          textJa: c.textJa.trim(),
           textVi: (c.textVi || "").trim(),
         };
       })
+      .filter((c): c is ChoukaiScriptCue => c !== null)
       .sort((a, b) => a.startSec - b.startSec);
 
     return NextResponse.json({

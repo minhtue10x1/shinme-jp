@@ -277,6 +277,9 @@ function SenseiTestCreateContent() {
         body: JSON.stringify({
           audioUrl: choukaiAudioUrl.trim(),
           level: activeClassLevel,
+          audioDurationSec:
+            choukaiAudioDurationSec ||
+            Math.round(previewAudioRef.current?.duration || 0),
           questions: choukaiQs,
         }),
       });
