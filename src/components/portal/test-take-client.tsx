@@ -3163,16 +3163,29 @@ export function TestTakeClient({
               {/* 4 OPTIONS (1, 2, 3, 4) */}
               <div className="grid gap-3 sm:grid-cols-2">
                 {activeQuestion.options.map((opt, optIdx) => {
-                  const isSelected = answers[activeQuestion.id] === optIdx;
+                  const isDisabledChoice =
+                    optIdx === 3 &&
+                    (!opt.trim() ||
+                      /^[—\-－]/.test(opt.trim()) ||
+                      /1[〜~-]3から選択/.test(opt));
+                  const isSelected = !isDisabledChoice && answers[activeQuestion.id] === optIdx;
                   const isSectionGraded = Boolean(sectionResults[activeSection]) && !isLiveTeachingMode;
-                  const isCorrectOpt = isSectionGraded && activeQuestion.correctIndex === optIdx;
+                  const isCorrectOpt =
+                    !isDisabledChoice && isSectionGraded && activeQuestion.correctIndex === optIdx;
                   const isWrongSelected =
-                    isSectionGraded && isSelected && activeQuestion.correctIndex !== optIdx;
+                    !isDisabledChoice &&
+                    isSectionGraded &&
+                    isSelected &&
+                    activeQuestion.correctIndex !== optIdx;
 
                   let cardCls =
                     "border-slate-200 bg-white text-slate-800 hover:border-[#135E36]/40 hover:bg-slate-50/60";
                   let badgeCls = "bg-slate-100 text-slate-700";
-                  if (isCorrectOpt) {
+                  if (isDisabledChoice) {
+                    cardCls =
+                      "cursor-not-allowed border-dashed border-slate-200 bg-slate-50/70 text-slate-400 opacity-55";
+                    badgeCls = "bg-slate-200/70 text-slate-400";
+                  } else if (isCorrectOpt) {
                     cardCls = "border-emerald-500 bg-emerald-50 font-bold text-[#135E36] shadow-xs";
                     badgeCls = "bg-[#135E36] text-white";
                   } else if (isWrongSelected) {
@@ -3187,16 +3200,23 @@ export function TestTakeClient({
                     <button
                       key={optIdx}
                       type="button"
-                      draggable={isLiveTeachingMode && activeQuestion.type === "star"}
+                      disabled={isDisabledChoice}
+                      draggable={!isDisabledChoice && isLiveTeachingMode && activeQuestion.type === "star"}
                       onDragStart={(e) => {
-                        if (isLiveTeachingMode && activeQuestion.type === "star") {
+                        if (!isDisabledChoice && isLiveTeachingMode && activeQuestion.type === "star") {
                           e.dataTransfer.setData("text/plain", String(optIdx));
                           e.dataTransfer.effectAllowed = "move";
                         }
                       }}
-                      onClick={() => handleSelectOption(activeQuestion.id, optIdx)}
+                      onClick={() => {
+                        if (!isDisabledChoice) {
+                          handleSelectOption(activeQuestion.id, optIdx);
+                        }
+                      }}
                       className={`flex items-center justify-between gap-3 rounded-2xl border p-4 text-left font-jp text-base transition ${
-                        isLiveTeachingMode && activeQuestion.type === "star" ? "cursor-grab active:cursor-grabbing" : ""
+                        !isDisabledChoice && isLiveTeachingMode && activeQuestion.type === "star"
+                          ? "cursor-grab active:cursor-grabbing"
+                          : ""
                       } ${cardCls}`}
                     >
                       <div className="flex items-center gap-3">
