@@ -97,8 +97,9 @@ export function TestTakeClient({
 }) {
   const { user: currentUser, firebaseUser, role } = useRole();
   const { lang, tr } = useTranslation();
-  const isLiveTeachingMode = initialMode === "live" && (role === "sensei" || role === "admin");
   const isReviewMode = initialMode === "review";
+  // Sensei & Admin automatically open exams in Live View / Teaching Mode (never student take mode)
+  const isLiveTeachingMode = !isReviewMode && (role === "sensei" || role === "admin");
   const [isLoadingReview, setIsLoadingReview] = useState(isReviewMode);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const tests = useSyncExternalStore(

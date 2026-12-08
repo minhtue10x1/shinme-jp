@@ -352,7 +352,7 @@ export default function GradebookPage() {
             </Button>
             {activeTest && (
               <Button asChild size="sm">
-                <Link href={`/portal/tests/${activeTest.id}/take`}>
+                <Link href={`/portal/tests/${activeTest.id}/take?mode=live`}>
                   <Play className="size-3.5" /> {tr("Xem đề thi", "View Exam", "試験を見る")}
                 </Link>
               </Button>
