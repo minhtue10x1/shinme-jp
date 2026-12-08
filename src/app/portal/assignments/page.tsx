@@ -174,6 +174,27 @@ export default function AssignmentsPage() {
     return tr("Đọc hiểu", "Reading", "読解");
   };
 
+  const applyFuriganaToInput = (
+    elementId: string,
+    currentVal: string,
+    onUpdate: (next: string) => void
+  ) => {
+    const el = document.getElementById(elementId) as HTMLTextAreaElement | HTMLInputElement | null;
+    if (!el) return;
+    const start = el.selectionStart ?? currentVal.length;
+    const end = el.selectionEnd ?? currentVal.length;
+    const selected = currentVal.slice(start, end);
+    const placeholder = "よみ";
+    const inserted = selected ? `${selected}[${placeholder}]` : `漢字[${placeholder}]`;
+    const nextVal = currentVal.slice(0, start) + inserted + currentVal.slice(end);
+    onUpdate(nextVal);
+    const bracketPos = start + inserted.indexOf("[") + 1;
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(bracketPos, bracketPos + placeholder.length);
+    });
+  };
+
   const applyUnderlineToInput = (
     elementId: string,
     currentVal: string,
@@ -2629,21 +2650,63 @@ export default function AssignmentsPage() {
                                           </span>
                                         )}
                                       </div>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          const next = formQuestions.filter((item) => item.id !== q.id);
-                                          setFormQuestions(next);
-                                          setFormQuestionsCount(next.length || 5);
-                                          setFormMaxScore(next.length || 10);
-                                        }}
-                                        className="text-xs font-bold text-rose-600 hover:underline"
-                                      >
-                                        {tr("Xóa câu", "Delete", "削除")}
-                                      </button>
+                                      <div className="flex items-center gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            applyFuriganaToInput(
+                                              `aq-prompt-${q.id}`,
+                                              q.prompt,
+                                              (nextVal) =>
+                                                setFormQuestions((prev) =>
+                                                  prev.map((item) =>
+                                                    item.id === q.id ? { ...item, prompt: nextVal } : item
+                                                  )
+                                                )
+                                            )
+                                          }
+                                          className="inline-flex items-center gap-1 rounded-md border border-sky-300 bg-sky-50 px-2 py-0.5 text-xs font-bold text-sky-900 hover:bg-sky-100"
+                                          title={tr("Bôi đen Kanji rồi bấm để thêm Furigana", "Highlight Kanji and click to add Furigana", "漢字を選択してルビを追加")}
+                                        >
+                                          <span className="font-jp">あ</span>
+                                          Furigana
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            applyUnderlineToInput(
+                                              `aq-prompt-${q.id}`,
+                                              q.prompt,
+                                              (nextVal) =>
+                                                setFormQuestions((prev) =>
+                                                  prev.map((item) =>
+                                                    item.id === q.id ? { ...item, prompt: nextVal } : item
+                                                  )
+                                                )
+                                            )
+                                          }
+                                          className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-xs font-bold text-[#135E36] hover:bg-emerald-100"
+                                        >
+                                          <span className="underline">U</span>
+                                          {tr("Gạch chân", "Underline", "下線")}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const next = formQuestions.filter((item) => item.id !== q.id);
+                                            setFormQuestions(next);
+                                            setFormQuestionsCount(next.length || 5);
+                                            setFormMaxScore(next.length || 10);
+                                          }}
+                                          className="text-xs font-bold text-rose-600 hover:underline"
+                                        >
+                                          {tr("Xóa câu", "Delete", "削除")}
+                                        </button>
+                                      </div>
                                     </div>
 
                                     <input
+                                      id={`aq-prompt-${q.id}`}
                                       type="text"
                                       value={q.prompt}
                                       onChange={(e) =>
@@ -2653,9 +2716,14 @@ export default function AssignmentsPage() {
                                           )
                                         )
                                       }
-                                      placeholder={tr("Nội dung câu hỏi nghe (hỗ trợ 漢字[かんじ])", "Listening question prompt...", "問題文...")}
+                                      placeholder={tr("Nội dung câu hỏi nghe (hỗ trợ 漢字[かんじ] và <u>gạch chân</u>)", "Listening question prompt...", "問題文...")}
                                       className="w-full rounded-lg border border-shinme-border bg-white px-2.5 py-1.5 font-jp text-xs font-bold text-shinme-ink"
                                     />
+                                    {q.prompt && (
+                                      <div className="rounded-lg bg-shinme-bg px-2.5 py-1 font-jp text-xs text-shinme-primary">
+                                        <FuriganaText text={q.prompt} />
+                                      </div>
+                                    )}
 
                                     <div className="grid gap-2 sm:grid-cols-2">
                                       {q.options.map((opt, optIdx) => {
@@ -2958,25 +3026,46 @@ export default function AssignmentsPage() {
                                       "本文（改行・漢字[かんじ]・<u>下線</u>対応 — 画像のみの場合は空欄可）"
                                     )}
                                   </label>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      applyUnderlineToInput(
-                                        `rb-text-${block.id}`,
-                                        block.passageText || "",
-                                        (nextVal) =>
-                                          setFormReadingBlocks((prev) =>
-                                            prev.map((item) =>
-                                              item.id === block.id ? { ...item, passageText: nextVal } : item
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        applyFuriganaToInput(
+                                          `rb-text-${block.id}`,
+                                          block.passageText || "",
+                                          (nextVal) =>
+                                            setFormReadingBlocks((prev) =>
+                                              prev.map((item) =>
+                                                item.id === block.id ? { ...item, passageText: nextVal } : item
+                                              )
                                             )
-                                          )
-                                      )
-                                    }
-                                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-xs font-extrabold text-[#135E36] hover:bg-emerald-100"
-                                  >
-                                    <span className="underline decoration-2 underline-offset-2">U</span>
-                                    {tr("Gạch chân từ", "Underline", "下線")}
-                                  </button>
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1 rounded-lg border border-sky-300 bg-sky-50 px-2.5 py-0.5 text-xs font-extrabold text-sky-900 hover:bg-sky-100"
+                                    >
+                                      <span className="font-jp">あ</span>
+                                      Furigana
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        applyUnderlineToInput(
+                                          `rb-text-${block.id}`,
+                                          block.passageText || "",
+                                          (nextVal) =>
+                                            setFormReadingBlocks((prev) =>
+                                              prev.map((item) =>
+                                                item.id === block.id ? { ...item, passageText: nextVal } : item
+                                              )
+                                            )
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-xs font-extrabold text-[#135E36] hover:bg-emerald-100"
+                                    >
+                                      <span className="underline decoration-2 underline-offset-2">U</span>
+                                      {tr("Gạch chân từ", "Underline", "下線")}
+                                    </button>
+                                  </div>
                                 </div>
                                 <textarea
                                   id={`rb-text-${block.id}`}
@@ -3033,7 +3122,26 @@ export default function AssignmentsPage() {
                                             </span>
                                           )}
                                         </div>
-                                        <div className="flex items-center gap-2">
+                                        <div className="flex items-center gap-1.5">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              applyFuriganaToInput(
+                                                `rq-prompt-${q.id}`,
+                                                q.prompt,
+                                                (nextVal) =>
+                                                  setFormQuestions((prev) =>
+                                                    prev.map((item) =>
+                                                      item.id === q.id ? { ...item, prompt: nextVal } : item
+                                                    )
+                                                  )
+                                              )
+                                            }
+                                            className="inline-flex items-center gap-1 rounded-md border border-sky-300 bg-sky-50 px-2 py-0.5 text-xs font-bold text-sky-900 hover:bg-sky-100"
+                                          >
+                                            <span className="font-jp">あ</span>
+                                            Furigana
+                                          </button>
                                           <button
                                             type="button"
                                             onClick={() =>
@@ -3310,18 +3418,59 @@ export default function AssignmentsPage() {
                                     </span>
                                   )}
                                 </div>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const next = formQuestions.filter((item) => item.id !== q.id);
-                                    setFormQuestions(next);
-                                    setFormQuestionsCount(next.length || 5);
-                                    setFormMaxScore(next.length || 10);
-                                  }}
-                                  className="text-xs font-bold text-rose-600 hover:underline"
-                                >
-                                  {tr("Xóa", "Delete", "削除")}
-                                </button>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      applyFuriganaToInput(
+                                        `sq-prompt-${q.id}`,
+                                        q.prompt,
+                                        (nextVal) =>
+                                          setFormQuestions((prev) =>
+                                            prev.map((item) =>
+                                              item.id === q.id ? { ...item, prompt: nextVal } : item
+                                            )
+                                          )
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-md border border-sky-300 bg-sky-50 px-2 py-0.5 text-xs font-bold text-sky-900 hover:bg-sky-100"
+                                    title={tr("Bôi đen Kanji rồi bấm để thêm Furigana", "Highlight Kanji and click to add Furigana", "漢字を選択してルビを追加")}
+                                  >
+                                    <span className="font-jp">あ</span>
+                                    Furigana
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      applyUnderlineToInput(
+                                        `sq-prompt-${q.id}`,
+                                        q.prompt,
+                                        (nextVal) =>
+                                          setFormQuestions((prev) =>
+                                            prev.map((item) =>
+                                              item.id === q.id ? { ...item, prompt: nextVal } : item
+                                            )
+                                          )
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-xs font-bold text-[#135E36] hover:bg-emerald-100"
+                                  >
+                                    <span className="underline">U</span>
+                                    {tr("Gạch chân", "Underline", "下線")}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const next = formQuestions.filter((item) => item.id !== q.id);
+                                      setFormQuestions(next);
+                                      setFormQuestionsCount(next.length || 5);
+                                      setFormMaxScore(next.length || 10);
+                                    }}
+                                    className="text-xs font-bold text-rose-600 hover:underline"
+                                  >
+                                    {tr("Xóa", "Delete", "削除")}
+                                  </button>
+                                </div>
                               </div>
 
                               {q.type === "star" && (
@@ -3394,6 +3543,7 @@ export default function AssignmentsPage() {
                               )}
 
                               <input
+                                id={`sq-prompt-${q.id}`}
                                 type="text"
                                 value={q.prompt}
                                 onChange={(e) =>
@@ -3403,7 +3553,7 @@ export default function AssignmentsPage() {
                                     )
                                   )
                                 }
-                                placeholder={tr("Nội dung câu hỏi (hỗ trợ 漢字[かんじ])", "Question prompt...", "問題文（漢字[かんじ]対応）...")}
+                                placeholder={tr("Nội dung câu hỏi (hỗ trợ 漢字[かんじ] và <u>gạch chân</u>)", "Question prompt...", "問題文（漢字[かんじ]・<u>下線</u>対応）...")}
                                 className="w-full rounded-lg border border-shinme-border px-2.5 py-1.5 font-jp text-xs font-bold text-shinme-ink"
                               />
                               {q.prompt && (

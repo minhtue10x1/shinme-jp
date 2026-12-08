@@ -2005,42 +2005,68 @@ function SenseiTestCreateContent() {
                       <label htmlFor={`prompt-input-${q.id}`} className="text-xs font-bold text-slate-700">
                         {tr("Câu hỏi / Đề bài (Hỗ trợ 漢字[かんじ] và <u>gạch chân</u>) *", "Question / Prompt (Furigana & <u>underline</u>) *", "問題文（漢字[かんじ]・<u>下線</u>対応） *")}
                       </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const el = document.getElementById(`prompt-input-${q.id}`) as HTMLTextAreaElement | null;
-                          if (!el) return;
-                          const start = el.selectionStart ?? 0;
-                          const end = el.selectionEnd ?? 0;
-                          if (start === end) {
-                            toast.info(
-                              tr(
-                                "Hãy bôi đen từ cần gạch chân trong ô đề bài rồi bấm nút này.",
-                                "Highlight the target word in the prompt box first, then click this button.",
-                                "問題文の対象語句を選択してからこのボタンを押してください。"
-                              )
-                            );
-                            el.focus();
-                            return;
-                          }
-                          const selected = q.prompt.slice(start, end);
-                          const wrapped =
-                            selected.startsWith("<u>") && selected.endsWith("</u>")
-                              ? selected.slice(3, -4)
-                              : `<u>${selected}</u>`;
-                          const nextPrompt = q.prompt.slice(0, start) + wrapped + q.prompt.slice(end);
-                          handleUpdateQuestion(q.id, { prompt: nextPrompt });
-                          requestAnimationFrame(() => {
-                            el.focus();
-                            el.setSelectionRange(start, start + wrapped.length);
-                          });
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-xs font-extrabold text-[#135E36] transition hover:bg-emerald-100"
-                        title={tr("Bôi đen từ cần hỏi rồi bấm để gạch chân chuẩn JLPT", "Select target word and click to underline", "選択した語句に下線を引く")}
-                      >
-                        <span className="underline decoration-2 underline-offset-2">U</span>
-                        {tr("Gạch chân từ", "Underline word", "下線を引く")}
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const el = document.getElementById(`prompt-input-${q.id}`) as HTMLTextAreaElement | null;
+                            if (!el) return;
+                            const start = el.selectionStart ?? q.prompt.length;
+                            const end = el.selectionEnd ?? q.prompt.length;
+                            const selected = q.prompt.slice(start, end);
+                            const placeholder = "よみ";
+                            const inserted = selected ? `${selected}[${placeholder}]` : `漢字[${placeholder}]`;
+                            const nextPrompt = q.prompt.slice(0, start) + inserted + q.prompt.slice(end);
+                            handleUpdateQuestion(q.id, { prompt: nextPrompt });
+                            const bracketPos = start + inserted.indexOf("[") + 1;
+                            requestAnimationFrame(() => {
+                              el.focus();
+                              el.setSelectionRange(bracketPos, bracketPos + placeholder.length);
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-sky-300 bg-sky-50 px-2.5 py-0.5 text-xs font-extrabold text-sky-900 transition hover:bg-sky-100"
+                          title={tr("Bôi đen chữ Hán rồi bấm để thêm Furigana", "Highlight Kanji and click to add Furigana", "漢字を選択してルビを追加")}
+                        >
+                          <span className="font-jp">あ</span>
+                          Furigana
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const el = document.getElementById(`prompt-input-${q.id}`) as HTMLTextAreaElement | null;
+                            if (!el) return;
+                            const start = el.selectionStart ?? 0;
+                            const end = el.selectionEnd ?? 0;
+                            if (start === end) {
+                              toast.info(
+                                tr(
+                                  "Hãy bôi đen từ cần gạch chân trong ô đề bài rồi bấm nút này.",
+                                  "Highlight the target word in the prompt box first, then click this button.",
+                                  "問題文の対象語句を選択してからこのボタンを押してください。"
+                                )
+                              );
+                              el.focus();
+                              return;
+                            }
+                            const selected = q.prompt.slice(start, end);
+                            const wrapped =
+                              selected.startsWith("<u>") && selected.endsWith("</u>")
+                                ? selected.slice(3, -4)
+                                : `<u>${selected}</u>`;
+                            const nextPrompt = q.prompt.slice(0, start) + wrapped + q.prompt.slice(end);
+                            handleUpdateQuestion(q.id, { prompt: nextPrompt });
+                            requestAnimationFrame(() => {
+                              el.focus();
+                              el.setSelectionRange(start, start + wrapped.length);
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-xs font-extrabold text-[#135E36] transition hover:bg-emerald-100"
+                          title={tr("Bôi đen từ cần hỏi rồi bấm để gạch chân chuẩn JLPT", "Select target word and click to underline", "選択した語句に下線を引く")}
+                        >
+                          <span className="underline decoration-2 underline-offset-2">U</span>
+                          {tr("Gạch chân từ", "Underline word", "下線を引く")}
+                        </button>
+                      </div>
                     </div>
                     <textarea
                       id={`prompt-input-${q.id}`}
