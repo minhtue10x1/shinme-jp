@@ -34,6 +34,7 @@ import { FuriganaText } from "@/components/furigana-text";
 import { PdfImportDialog } from "@/components/portal/pdf-import-dialog";
 import { BatchAnswerDialog } from "@/components/portal/batch-answer-dialog";
 import { useTranslation } from "@/lib/i18n/context";
+import { useRole } from "@/lib/role-context";
 import {
   getClasses,
   getTestById,
@@ -55,6 +56,8 @@ import {
   type MondaiType,
   type TestQuestion,
   type JLPTTest,
+  type ChoukaiAudioMarker,
+  type ChoukaiScriptCue,
 } from "@/lib/test-center-store";
 import { JLPT_N3_2025_07_TEST } from "@/data/jlpt-n3-2025-07";
 
@@ -204,6 +207,7 @@ function SenseiTestCreateContent() {
   const editId = searchParams.get("editId");
   const isEditing = Boolean(editId);
   const { lang, tr } = useTranslation();
+  const { firebaseUser } = useRole();
   const [classes, setClasses] = useState<ClassDoc[]>([]);
   const [isLoadingEdit, setIsLoadingEdit] = useState(Boolean(editId));
 
@@ -246,6 +250,75 @@ function SenseiTestCreateContent() {
   const [choukaiAudioDurationSec, setChoukaiAudioDurationSec] = useState<number>(0);
   const [isUploadingAudio, setIsUploadingAudio] = useState(false);
   const [audioUploadPercent, setAudioUploadPercent] = useState(0);
+  const [choukaiMarkers, setChoukaiMarkers] = useState<ChoukaiAudioMarker[]>([]);
+  const [choukaiTranscript, setChoukaiTranscript] = useState<ChoukaiScriptCue[]>([]);
+  const [isAnalyzingAudio, setIsAnalyzingAudio] = useState(false);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  const handleAnalyzeChoukaiAudio = async () => {
+    if (!choukaiAudioUrl.trim() || isAnalyzingAudio) return;
+    try {
+      setIsAnalyzingAudio(true);
+      const idToken = firebaseUser ? await firebaseUser.getIdToken() : "";
+      const choukaiQs = questions
+        .filter((q) => inferQuestionSection(q) === "choukai")
+        .map((q) => ({
+          id: q.id,
+          mondaiLabel: q.mondaiLabel || "問題1",
+          localNumber: questionNumberMap[q.id]?.localNumber ?? 1,
+        }));
+
+      const res = await fetch("/api/tests/analyze-choukai", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        },
+        body: JSON.stringify({
+          audioUrl: choukaiAudioUrl.trim(),
+          level: activeClassLevel,
+          questions: choukaiQs,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(
+          data?.error ||
+            tr(
+              "Không thể phân tích file nghe bằng AI.",
+              "Could not analyze listening audio with AI.",
+              "AIによる聴解音声分析に失敗しました。"
+            )
+        );
+        return;
+      }
+
+      const nextMarkers = Array.isArray(data.markers) ? (data.markers as ChoukaiAudioMarker[]) : [];
+      const nextTranscript = Array.isArray(data.transcript)
+        ? (data.transcript as ChoukaiScriptCue[])
+        : [];
+      setChoukaiMarkers(nextMarkers);
+      setChoukaiTranscript(nextTranscript);
+      toast.success(
+        tr(
+          `AI đã đánh dấu ${nextMarkers.length} mốc Mondai/câu hỏi và tạo ${nextTranscript.length} dòng script đồng bộ! Nhớ bấm Lưu & Xuất bản.`,
+          `AI indexed ${nextMarkers.length} Mondai/question markers and ${nextTranscript.length} synced script lines! Remember to Save.`,
+          `AIが${nextMarkers.length}個の問題タイムスタンプと${nextTranscript.length}行の同期スクリプトを生成しました！保存してください。`
+        )
+      );
+    } catch (err) {
+      console.error("Analyze Choukai error:", err);
+      toast.error(
+        tr(
+          "Lỗi kết nối khi phân tích file nghe.",
+          "Network error while analyzing listening audio.",
+          "音声分析中にネットワークエラーが発生しました。"
+        )
+      );
+    } finally {
+      setIsAnalyzingAudio(false);
+    }
+  };
 
   const activeClassLevel = classes.find((c) => c.id === classId)?.level || "N3";
 
@@ -420,6 +493,8 @@ function SenseiTestCreateContent() {
         setChoukaiAudioPath(existingTest.choukaiAudioPath || "");
         setChoukaiAudioName(existingTest.choukaiAudioName || "");
         setChoukaiAudioDurationSec(existingTest.choukaiAudioDurationSec || 0);
+        setChoukaiMarkers(existingKey?.choukaiMarkers || existingTest.choukaiMarkers || []);
+        setChoukaiTranscript(existingKey?.choukaiTranscript || existingTest.choukaiTranscript || []);
         setDeadline(existingTest.deadline || "2026-11-22T23:59");
         setMaxAttempts(existingTest.maxAttempts ?? 0);
         setPassScore(existingTest.passScore ?? 60);
@@ -713,6 +788,8 @@ function SenseiTestCreateContent() {
       ...(choukaiAudioPath ? { choukaiAudioPath } : {}),
       ...(choukaiAudioName ? { choukaiAudioName } : {}),
       ...(choukaiAudioDurationSec > 0 ? { choukaiAudioDurationSec } : {}),
+      ...(choukaiMarkers.length > 0 ? { choukaiMarkers } : {}),
+      ...(choukaiTranscript.length > 0 ? { choukaiTranscript } : {}),
       deadline,
       maxAttempts: Number(maxAttempts) || 0,
       passScore: Number(passScore) || 60,
@@ -1435,12 +1512,32 @@ function SenseiTestCreateContent() {
                       )}
 
                       {choukaiAudioUrl && (
-                        <div className="mt-3 rounded-xl border border-purple-200/80 bg-purple-50/40 p-3">
-                          <div className="mb-1.5 flex items-center gap-2 text-xs font-bold text-purple-950">
-                            <Volume2 className="h-4 w-4 text-purple-700" />
-                            <span className="truncate">{choukaiAudioName || choukaiAudioUrl}</span>
+                        <div className="mt-3 space-y-3 rounded-xl border border-purple-200/80 bg-purple-50/40 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-purple-950">
+                              <Volume2 className="h-4 w-4 shrink-0 text-purple-700" />
+                              <span className="truncate">{choukaiAudioName || choukaiAudioUrl}</span>
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={isAnalyzingAudio}
+                              onClick={handleAnalyzeChoukaiAudio}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-[#135E36] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-2xs transition hover:bg-[#0f4a2a] disabled:opacity-60"
+                            >
+                              {isAnalyzingAudio ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#6CC24A]" />
+                              ) : (
+                                <Sparkles className="h-3.5 w-3.5 text-[#6CC24A]" />
+                              )}
+                              {isAnalyzingAudio
+                                ? tr("AI đang nghe & đánh dấu Mondai...", "AI analyzing audio & script...", "AIが音声を解析中...")
+                                : tr("AI Đánh dấu Mondai & Tạo Script", "AI Index Mondai & Script", "AIで問題位置＆スクリプト自動生成")}
+                            </button>
                           </div>
+
                           <audio
+                            ref={previewAudioRef}
                             controls
                             src={choukaiAudioUrl}
                             onLoadedMetadata={(e) => {
@@ -1451,6 +1548,109 @@ function SenseiTestCreateContent() {
                             }}
                             className="h-9 w-full"
                           />
+
+                          {/* Mondai Markers & Script Summary */}
+                          <div className="rounded-xl border border-purple-200/70 bg-white p-3">
+                            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs font-extrabold text-purple-950">
+                                {tr(
+                                  `Mốc nhảy Mondai (${choukaiMarkers.length}) & Script đồng bộ (${choukaiTranscript.length} dòng) — Chỉ hiện cho Sensei chữa bài & học viên sau khi nộp`,
+                                  `Mondai Markers (${choukaiMarkers.length}) & Synced Script (${choukaiTranscript.length} lines) — Sensei Live & post-submit only`,
+                                  `問題タイムスタンプ (${choukaiMarkers.length}) ＆ 同期スクリプト (${choukaiTranscript.length}行) — 解説ライブ・提出後のみ表示`
+                                )}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const curSec = Math.floor(previewAudioRef.current?.currentTime || 0);
+                                  setChoukaiMarkers((prev) => [
+                                    ...prev,
+                                    {
+                                      id: `mk-${Date.now().toString(36)}`,
+                                      label: `問題1・${prev.length + 1}番`,
+                                      mondaiLabel: "問題1",
+                                      questionNumber: prev.length + 1,
+                                      startSec: curSec,
+                                    },
+                                  ]);
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1 text-xs font-bold text-purple-900 hover:bg-purple-100"
+                              >
+                                <Plus className="h-3 w-3" />
+                                {tr("Gắn mốc tại giây đang nghe", "Add Marker at Current Time", "現在位置にマーカー追加")}
+                              </button>
+                            </div>
+
+                            {choukaiMarkers.length === 0 ? (
+                              <p className="text-xs text-slate-500">
+                                {tr(
+                                  "Chưa có mốc Mondai nào. Bấm nút «AI Đánh dấu Mondai & Tạo Script» ở trên để tự động nghe và gắn mốc + lời thoại chạy theo audio.",
+                                  "No markers yet. Click «AI Index Mondai & Script» above to auto-detect timestamps and synced transcript.",
+                                  "まだマーカーがありません。上の「AIで問題位置＆スクリプト自動生成」を押して自動生成してください。"
+                                )}
+                              </p>
+                            ) : (
+                              <div className="flex max-h-44 flex-wrap gap-2 overflow-y-auto pt-1">
+                                {choukaiMarkers.map((mk) => (
+                                  <div
+                                    key={mk.id}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50/50 px-2 py-1 text-xs"
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (previewAudioRef.current) {
+                                          previewAudioRef.current.currentTime = mk.startSec;
+                                          previewAudioRef.current.play().catch(() => {});
+                                        }
+                                      }}
+                                      className="font-mono font-extrabold text-purple-800 hover:underline"
+                                      title={tr("Nghe thử từ mốc này", "Preview from this marker", "ここから再生")}
+                                    >
+                                      {Math.floor(mk.startSec / 60)}:{String(mk.startSec % 60).padStart(2, "0")}
+                                    </button>
+                                    <input
+                                      type="text"
+                                      value={mk.label}
+                                      onChange={(e) =>
+                                        setChoukaiMarkers((prev) =>
+                                          prev.map((item) =>
+                                            item.id === mk.id ? { ...item, label: e.target.value } : item
+                                          )
+                                        )
+                                      }
+                                      className="w-24 rounded border border-purple-200 bg-white px-1.5 py-0.5 font-jp text-xs font-bold text-slate-800"
+                                    />
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      value={mk.startSec}
+                                      onChange={(e) =>
+                                        setChoukaiMarkers((prev) =>
+                                          prev.map((item) =>
+                                            item.id === mk.id
+                                              ? { ...item, startSec: Math.max(0, Number(e.target.value) || 0) }
+                                              : item
+                                          )
+                                        )
+                                      }
+                                      className="w-14 rounded border border-purple-200 bg-white px-1 py-0.5 text-center font-mono text-xs text-slate-700"
+                                      title={tr("Giây bắt đầu", "Start seconds", "開始秒")}
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setChoukaiMarkers((prev) => prev.filter((item) => item.id !== mk.id))
+                                      }
+                                      className="text-rose-500 hover:text-rose-700"
+                                    >
+                                      <X className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
                         </div>
                       )}
                     </div>

@@ -1,4 +1,11 @@
-import type { ExamSectionId, MondaiType, AudioPlayLimit, TestQuestion } from "@/lib/test-center-store";
+import type {
+  ExamSectionId,
+  MondaiType,
+  AudioPlayLimit,
+  TestQuestion,
+  ChoukaiAudioMarker,
+  ChoukaiScriptCue,
+} from "@/lib/test-center-store";
 import type { SectionScoreResult } from "@/lib/jlpt-barem";
 import type { RoleId } from "@/lib/role-context";
 
@@ -67,6 +74,9 @@ export type JLPTTestDoc = {
   choukaiAudioPath?: string;
   choukaiAudioName?: string;
   choukaiAudioDurationSec?: number;
+  /** Authoring-only fields (stripped from `tests/` on save and stored in `test_answer_keys/`) */
+  choukaiMarkers?: ChoukaiAudioMarker[];
+  choukaiTranscript?: ChoukaiScriptCue[];
   deadline: string;
   maxAttempts: number;
   passScore: number;
@@ -92,6 +102,9 @@ export type TestAnswerKeyDoc = {
   passScore: number;
   totalPoints: number;
   answers: Record<string, TestAnswerKeyEntry>;
+  /** Secure Mondai/question jump markers & time-synced script for Sensei Live & post-submit review */
+  choukaiMarkers?: ChoukaiAudioMarker[];
+  choukaiTranscript?: ChoukaiScriptCue[];
   updatedAt: string;
 };
 

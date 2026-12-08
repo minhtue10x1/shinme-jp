@@ -180,6 +180,26 @@ export type TestQuestion = {
   audioScript?: { speaker: string; textJa: string; textVi: string }[];
 };
 
+export type ChoukaiAudioMarker = {
+  id: string;
+  label: string; // e.g. "問題1・1番"
+  mondaiLabel: string; // e.g. "問題1"
+  questionNumber?: number; // e.g. 1
+  questionId?: string;
+  startSec: number;
+  endSec?: number;
+};
+
+export type ChoukaiScriptCue = {
+  id: string;
+  markerId?: string;
+  startSec: number;
+  endSec: number;
+  speaker: string; // e.g. "男", "女", "アナウンス"
+  textJa: string;
+  textVi?: string;
+};
+
 export type JLPTTest = {
   id: string;
   code: string;
@@ -196,6 +216,9 @@ export type JLPTTest = {
   choukaiAudioPath?: string;
   choukaiAudioName?: string;
   choukaiAudioDurationSec?: number;
+  /** Mondai/question jump timestamps & synced script (stored securely in test_answer_keys) */
+  choukaiMarkers?: ChoukaiAudioMarker[];
+  choukaiTranscript?: ChoukaiScriptCue[];
   deadline: string;
   maxAttempts: number; // 0 = unlimited
   passScore: number;

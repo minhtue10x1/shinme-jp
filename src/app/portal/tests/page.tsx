@@ -43,6 +43,31 @@ export default function TestsHubPage() {
   const [selectedClassId, setSelectedClassId] = useState<string>("ALL");
   const [selectedLevel, setSelectedLevel] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
+  const [localDraftTestIds, setLocalDraftTestIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const found: Record<string, boolean> = {};
+    for (const t of tests) {
+      try {
+        const raw = window.localStorage.getItem(`shinme:exam-session:${t.id}`);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw) as {
+          answers?: Record<string, number>;
+          startedSections?: Record<string, boolean>;
+        };
+        const hasAnswers = parsed?.answers && Object.keys(parsed.answers).length > 0;
+        const hasStarted =
+          parsed?.startedSections && Object.values(parsed.startedSections).some(Boolean);
+        if (hasAnswers || hasStarted) {
+          found[t.id] = true;
+        }
+      } catch {
+        // ignore malformed draft
+      }
+    }
+    setLocalDraftTestIds(found);
+  }, [tests]);
 
   const loadData = async () => {
     try {
@@ -314,10 +339,14 @@ export default function TestsHubPage() {
                   (firebaseUser && s.studentId === firebaseUser.uid))
             );
             const allTestAttempts = submissions.filter((s) => s.testId === test.id);
+            const inProgressAttempt = myAttempts.find((s) => s.isComplete === false) || null;
+            const completedAttempts = myAttempts.filter((s) => s.isComplete !== false);
             const bestAttempt =
-              myAttempts.length > 0
-                ? myAttempts.reduce((best, curr) => (curr.score > best.score ? curr : best))
+              completedAttempts.length > 0
+                ? completedAttempts.reduce((best, curr) => (curr.score > best.score ? curr : best))
                 : null;
+            const hasLocalDraft = Boolean(localDraftTestIds[test.id]);
+            const isResumable = Boolean(inProgressAttempt) || hasLocalDraft;
 
             const stdCount = countByType(test, "standard");
             const starCount = countByType(test, "star");
@@ -417,15 +446,34 @@ export default function TestsHubPage() {
                   <div className="flex w-full flex-col items-stretch gap-3 sm:w-auto sm:min-w-[200px] sm:items-end">
                     {role === "student" ? (
                       <>
-                        {bestAttempt ? (
+                        {inProgressAttempt ? (
+                          <div className="rounded-2xl border border-amber-300 bg-amber-50/80 px-4 py-2.5 text-left sm:text-right">
+                            <span className="inline-flex items-center gap-1 text-xs font-black text-amber-900">
+                              <Clock className="size-3.5" />{" "}
+                              {tr(
+                                `Đang làm dở (${inProgressAttempt.completedSections?.length || 0}/3 phần)`,
+                                `In Progress (${inProgressAttempt.completedSections?.length || 0}/3 sections)`,
+                                `受験中（${inProgressAttempt.completedSections?.length || 0}/3パート完了）`
+                              )}
+                            </span>
+                            <p className="tabular text-xs font-bold text-amber-800">
+                              {tr("Điểm tạm tính:", "Current score:", "現在の得点：")}{" "}
+                              {inProgressAttempt.score}/{inProgressAttempt.totalPoints}
+                            </p>
+                          </div>
+                        ) : bestAttempt ? (
                           <div className="rounded-2xl border border-shinme-accent/40 bg-shinme-leaf-faint px-4 py-2.5 text-left sm:text-right">
                             <span className="inline-flex items-center gap-1 text-xs font-black text-shinme-primary">
-                              <CheckCircle2 className="size-3.5" /> {tr(`Đã làm (${myAttempts.length} lượt)`, `Done (${myAttempts.length} attempts)`, `受験済み（${myAttempts.length}回）`)}
+                              <CheckCircle2 className="size-3.5" /> {tr(`Đã hoàn thành (${completedAttempts.length} lượt)`, `Completed (${completedAttempts.length} attempts)`, `完了済み（${completedAttempts.length}回）`)}
                             </span>
                             <p className="tabular text-lg font-black text-shinme-ink">
                               {tr("Điểm cao nhất:", "Best score:", "最高点：")} {bestAttempt.score}/{bestAttempt.totalPoints}
                             </p>
                           </div>
+                        ) : hasLocalDraft ? (
+                          <Badge tone="warn" className="self-start sm:self-end">
+                            {tr("Đang làm dở", "In Progress", "受験中")}
+                          </Badge>
                         ) : (
                           <Badge tone="warn" className="self-start sm:self-end">{tr("Chưa làm bài", "Not submitted", "未受験")}</Badge>
                         )}
@@ -440,9 +488,11 @@ export default function TestsHubPage() {
                           )}
                           <Button asChild size="md">
                             <Link href={`/portal/tests/${test.id}/take`}>
-                              {bestAttempt
-                                ? tr("Làm lại đề thi", "Retake Exam", "再受験する")
-                                : tr("Vào phòng thi ngay", "Enter Exam Room", "試験室へ入る")}
+                              {isResumable
+                                ? tr("Tiếp tục làm bài (Resume)", "Resume Exam", "試験を再開する (Resume)")
+                                : bestAttempt
+                                  ? tr("Làm lại đề thi", "Retake Exam", "再受験する")
+                                  : tr("Vào phòng thi ngay", "Enter Exam Room", "試験室へ入る")}
                               <ArrowRight />
                             </Link>
                           </Button>

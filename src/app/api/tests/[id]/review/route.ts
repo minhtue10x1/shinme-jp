@@ -75,9 +75,9 @@ export async function GET(
     }
 
     const testDoc = testSnap.data() as JLPTTestDoc;
+    const keyDoc = keySnap.exists ? (keySnap.data() as TestAnswerKeyDoc) : null;
     const answerKeyMap: Record<string, TestAnswerKeyEntry> = {};
-    if (keySnap.exists) {
-      const keyDoc = keySnap.data() as TestAnswerKeyDoc;
+    if (keyDoc) {
       Object.assign(answerKeyMap, keyDoc.answers || {});
     } else {
       for (const q of testDoc.questions || []) {
@@ -102,6 +102,10 @@ export async function GET(
       }
     }
 
+    const canSeeChoukaiScript =
+      isTeacher ||
+      Boolean(latestSubmission && (!completedSet || completedSet.has("choukai")));
+
     let correctCount = 0;
     if (latestSubmission) {
       for (const q of testDoc.questions || []) {
@@ -118,6 +122,12 @@ export async function GET(
       submission: latestSubmission,
       correctCount,
       answerKey: visibleAnswerKey,
+      ...(canSeeChoukaiScript && keyDoc?.choukaiMarkers
+        ? { choukaiMarkers: keyDoc.choukaiMarkers }
+        : {}),
+      ...(canSeeChoukaiScript && keyDoc?.choukaiTranscript
+        ? { choukaiTranscript: keyDoc.choukaiTranscript }
+        : {}),
     });
   } catch (err) {
     console.error("[api/tests/review] Error:", err);

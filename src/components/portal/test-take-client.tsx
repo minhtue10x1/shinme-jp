@@ -54,6 +54,8 @@ import {
   type ExamSectionTimers,
   type JLPTTest,
   type TestQuestion,
+  type ChoukaiAudioMarker,
+  type ChoukaiScriptCue,
 } from "@/lib/test-center-store";
 import {
   computeSectionJLPTScore,
@@ -116,8 +118,9 @@ export function TestTakeClient({
   }, [testId]);
 
   // Hydrate existing submission (for `?mode=review` OR resuming partial section-by-section progress across days)
+  // AND load secure Choukai markers/transcript for Sensei Live Teaching Mode (`?mode=live`)
   useEffect(() => {
-    if (isLiveTeachingMode || !firebaseUser || !firestoreTest) return;
+    if (!firebaseUser || !firestoreTest) return;
     let cancelled = false;
 
     async function loadExistingProgress() {
@@ -145,6 +148,16 @@ export function TestTakeClient({
           }
           return;
         }
+
+        if (Array.isArray(data.choukaiMarkers)) {
+          setChoukaiMarkers(data.choukaiMarkers as ChoukaiAudioMarker[]);
+        }
+        if (Array.isArray(data.choukaiTranscript)) {
+          setChoukaiTranscript(data.choukaiTranscript as ChoukaiScriptCue[]);
+        }
+
+        // In Live Teaching Mode, do NOT reveal answer keys or hydrate student submissions
+        if (isLiveTeachingMode) return;
 
         const sub = data.submission as TestSubmissionDoc | null;
         const keyMap = (data.answerKey || {}) as Record<
@@ -263,6 +276,15 @@ export function TestTakeClient({
   const [choukaiAudioTotalSec, setChoukaiAudioTotalSec] = useState<number>(
     test.choukaiAudioDurationSec || (officialTimers.choukai || 30) * 60
   );
+  const [choukaiMarkers, setChoukaiMarkers] = useState<ChoukaiAudioMarker[]>(
+    () => test.choukaiMarkers || []
+  );
+  const [choukaiTranscript, setChoukaiTranscript] = useState<ChoukaiScriptCue[]>(
+    () => test.choukaiTranscript || []
+  );
+  const [showSyncedScript, setShowSyncedScript] = useState(true);
+  const [showScriptVi, setShowScriptVi] = useState(true);
+  const activeCueRef = useRef<HTMLButtonElement | null>(null);
   const [restoredFromStorage, setRestoredFromStorage] = useState(false);
   const [sectionResults, setSectionResults] = useState<
     Partial<Record<ExamSectionId, SectionScoreResult>>
@@ -1140,6 +1162,41 @@ export function TestTakeClient({
       }
     }, 450);
   };
+
+  const activeCueId =
+    choukaiTranscript.find(
+      (c) => choukaiAudioCurrentSec >= c.startSec && choukaiAudioCurrentSec < c.endSec
+    )?.id ?? null;
+
+  useEffect(() => {
+    if (activeCueId && showSyncedScript && activeCueRef.current) {
+      activeCueRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [activeCueId, showSyncedScript]);
+
+  const handleSeekChoukaiTo = useCallback((targetSec: number, linkedQuestionId?: string) => {
+    const audioEl = choukaiFullAudioRef.current;
+    setChoukaiAudioStarted(true);
+    setChoukaiAudioCurrentSec(targetSec);
+    if (audioEl) {
+      try {
+        audioEl.currentTime = targetSec;
+      } catch {
+        // ignore
+      }
+      audioEl
+        .play()
+        .then(() => setChoukaiAudioPlaying(true))
+        .catch(() => {});
+    }
+    if (linkedQuestionId) {
+      const targetIdx = orderedQuestions.findIndex((q) => q.id === linkedQuestionId);
+      if (targetIdx >= 0) setActiveIndex(targetIdx);
+    }
+  }, [orderedQuestions]);
+
+  const canUseInteractiveChoukaiControls =
+    isLiveTeachingMode || Boolean(sectionResults.choukai) || isReviewMode;
 
   const activeQuestion = orderedQuestions[activeIndex] ?? orderedQuestions[0];
   const questionNumberMap = buildQuestionNumberMap(orderedQuestions);
@@ -2181,18 +2238,164 @@ export function TestTakeClient({
                 </span>
               </div>
             </div>
-            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white">
-              <div
-                className="h-full rounded-full bg-purple-700 transition-all duration-300"
-                style={{
-                  width: `${
-                    choukaiAudioTotalSec > 0
-                      ? Math.min(100, Math.round((choukaiAudioCurrentSec / choukaiAudioTotalSec) * 100))
-                      : 0
-                  }%`,
-                }}
-              />
-            </div>
+
+            {canUseInteractiveChoukaiControls ? (
+              <div className="mt-3 space-y-3">
+                {/* Seekable Timeline for Sensei Live / Post-Submit Review */}
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(1, choukaiAudioTotalSec)}
+                  value={Math.min(choukaiAudioTotalSec, Math.floor(choukaiAudioCurrentSec))}
+                  onChange={(e) => handleSeekChoukaiTo(Number(e.target.value))}
+                  aria-label="Seek Choukai Audio"
+                  className="h-2 w-full cursor-pointer accent-purple-700"
+                />
+
+                {/* Mondai / Question Jump Pills */}
+                {choukaiMarkers.length > 0 && (
+                  <div className="rounded-xl border border-purple-200/70 bg-white/90 p-3">
+                    <p className="mb-2 text-xs font-extrabold text-purple-950">
+                      {tr(
+                        "Mốc nhảy nhanh từng Mondai / Câu hỏi (bấm để tua đúng đoạn):",
+                        "Quick Jump by Mondai / Question (click to seek):",
+                        "問題別タイムスタンプ（クリックで該当箇所へジャンプ）："
+                      )}
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {choukaiMarkers.map((mk, idx) => {
+                        const nextStart = choukaiMarkers[idx + 1]?.startSec ?? Infinity;
+                        const isActiveMarker =
+                          choukaiAudioCurrentSec >= mk.startSec &&
+                          choukaiAudioCurrentSec < nextStart;
+                        return (
+                          <button
+                            key={mk.id}
+                            type="button"
+                            onClick={() => handleSeekChoukaiTo(mk.startSec, mk.questionId)}
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                              isActiveMarker
+                                ? "border-[#135E36] bg-[#135E36] text-white shadow-2xs"
+                                : "border-purple-200 bg-purple-50/60 text-purple-950 hover:bg-purple-100"
+                            }`}
+                          >
+                            <span className="font-jp">{mk.label}</span>
+                            <span
+                              className={`font-mono text-xs ${
+                                isActiveMarker ? "text-[#6CC24A]" : "text-purple-700"
+                              }`}
+                            >
+                              {formatMMSS(mk.startSec)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Live Synced Script Panel (Karaoke Highlight) */}
+                {choukaiTranscript.length > 0 && (
+                  <div className="rounded-xl border border-emerald-200/80 bg-white p-3">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#135E36]">
+                        <Sparkles className="h-3.5 w-3.5" />
+                        {tr(
+                          `Script chạy đồng bộ theo audio (${choukaiTranscript.length} dòng — bấm vào bất kỳ câu nào để nghe lại)`,
+                          `Time-Synced Script (${choukaiTranscript.length} lines — click any line to seek)`,
+                          `音声同期スクリプト（全${choukaiTranscript.length}行・クリックで再生位置へ移動）`
+                        )}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowScriptVi((v) => !v)}
+                          className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                            showScriptVi
+                              ? "border-emerald-300 bg-emerald-50 text-[#135E36]"
+                              : "border-slate-200 bg-slate-50 text-slate-600"
+                          }`}
+                        >
+                          {showScriptVi
+                            ? tr("Ẩn dịch Việt", "Hide VI", "ベトナム語訳を隠す")
+                            : tr("Hiện dịch Việt", "Show VI", "ベトナム語訳を表示")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowSyncedScript((v) => !v)}
+                          className="rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1 text-xs font-bold text-purple-900 hover:bg-purple-100"
+                        >
+                          {showSyncedScript
+                            ? tr("Thu gọn Script", "Hide Script", "スクリプトを隠す")
+                            : tr("Mở Script", "Show Script", "スクリプトを表示")}
+                        </button>
+                      </div>
+                    </div>
+
+                    {showSyncedScript && (
+                      <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                        {choukaiTranscript.map((cue) => {
+                          const isActive = cue.id === activeCueId;
+                          return (
+                            <button
+                              key={cue.id}
+                              ref={isActive ? activeCueRef : undefined}
+                              type="button"
+                              onClick={() => handleSeekChoukaiTo(cue.startSec)}
+                              className={`flex w-full items-start gap-2.5 rounded-xl border px-3 py-2 text-left transition ${
+                                isActive
+                                  ? "border-[#135E36] bg-emerald-50 shadow-2xs"
+                                  : "border-transparent bg-slate-50/70 hover:border-slate-200 hover:bg-slate-100/70"
+                              }`}
+                            >
+                              <span
+                                className={`mt-0.5 shrink-0 rounded-md px-1.5 py-0.5 font-mono text-xs font-bold ${
+                                  isActive
+                                    ? "bg-[#135E36] text-white"
+                                    : "bg-white text-slate-500"
+                                }`}
+                              >
+                                {formatMMSS(cue.startSec)}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <p
+                                  className={`font-jp text-sm leading-relaxed ${
+                                    isActive
+                                      ? "font-extrabold text-[#135E36]"
+                                      : "font-medium text-slate-800"
+                                  }`}
+                                >
+                                  <span className="mr-1.5 rounded bg-purple-100 px-1.5 py-0.5 text-xs font-extrabold text-purple-900">
+                                    {cue.speaker}
+                                  </span>
+                                  <FuriganaText text={cue.textJa} />
+                                </p>
+                                {showScriptVi && cue.textVi && (
+                                  <p className="mt-0.5 text-xs text-slate-600">{cue.textVi}</p>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white">
+                <div
+                  className="h-full rounded-full bg-purple-700 transition-all duration-300"
+                  style={{
+                    width: `${
+                      choukaiAudioTotalSec > 0
+                        ? Math.min(100, Math.round((choukaiAudioCurrentSec / choukaiAudioTotalSec) * 100))
+                        : 0
+                    }%`,
+                  }}
+                />
+              </div>
+            )}
           </div>
         )}
 

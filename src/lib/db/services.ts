@@ -281,7 +281,7 @@ export async function saveTestDoc(test: JLPTTestDoc): Promise<void> {
     (q) => typeof q.correctIndex === "number" && q.correctIndex >= 0
   );
 
-  if (hasRealAnswers) {
+  if (hasRealAnswers || test.choukaiMarkers || test.choukaiTranscript) {
     const answers: Record<string, TestAnswerKeyEntry> = {};
     for (const q of test.questions) {
       answers[q.id] = {
@@ -297,14 +297,24 @@ export async function saveTestDoc(test: JLPTTestDoc): Promise<void> {
       passScore: test.passScore,
       totalPoints: test.totalPoints,
       answers,
+      ...(test.choukaiMarkers ? { choukaiMarkers: test.choukaiMarkers } : {}),
+      ...(test.choukaiTranscript ? { choukaiTranscript: test.choukaiTranscript } : {}),
       updatedAt: new Date().toISOString(),
     };
 
     await setDoc(doc(db, "test_answer_keys", test.id), answerKeyDoc, { merge: true });
   }
 
+  const {
+    choukaiMarkers: _markers,
+    choukaiTranscript: _transcript,
+    ...publicTestFields
+  } = test;
+  void _markers;
+  void _transcript;
+
   const sanitizedTest: JLPTTestDoc = {
-    ...test,
+    ...publicTestFields,
     questions: (test.questions || []).map((q) => {
       const { starCorrectOrder: _star, audioScript: _script, ...rest } = q;
       void _star;
