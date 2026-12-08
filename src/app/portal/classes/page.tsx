@@ -32,7 +32,6 @@ import {
   getUsersByClass,
   updateUserClassByAdmin,
 } from "@/lib/db/services";
-import { resetClassesToN5N2 } from "@/lib/db/seed";
 import type { ClassDoc, UserProfileDoc } from "@/lib/db/schema";
 import { toast } from "sonner";
 
@@ -223,39 +222,6 @@ export default function ClassesPage() {
     return s.fullName.toLowerCase().includes(q) || s.code.toLowerCase().includes(q) || s.email.toLowerCase().includes(q);
   });
 
-  const [isResettingClasses, setIsResettingClasses] = useState(false);
-
-  const handleResetN5N2Classes = async () => {
-    if (
-      !window.confirm(
-        tr(
-          "Đặt lại danh sách lớp học thành đúng 4 lớp chuẩn (N5-01, N4-01, N3-01, N2-01) và xóa các lớp cũ/mẫu khác?",
-          "Reset classes to exactly 4 standard classes (N5-01, N4-01, N3-01, N2-01) and remove old/mock classes?",
-          "クラス一覧を標準4クラス（N5-01・N4-01・N3-01・N2-01）に初期化しますか？"
-        )
-      )
-    ) {
-      return;
-    }
-    try {
-      setIsResettingClasses(true);
-      const nextClasses = await resetClassesToN5N2();
-      setClasses(nextClasses);
-      toast.success(
-        tr(
-          "Đã khởi tạo lại 4 lớp chuẩn N5, N4, N3, N2 thành công!",
-          "Reset to 4 standard classes (N5, N4, N3, N2)!",
-          "標準4クラス（N5〜N2）を再作成しました！"
-        )
-      );
-    } catch (err) {
-      console.error("Reset N5-N2 classes error:", err);
-      toast.error(tr("Không thể đặt lại danh sách lớp.", "Failed to reset classes.", "クラスの初期化に失敗しました。"));
-    } finally {
-      setIsResettingClasses(false);
-    }
-  };
-
   return (
     <div className="space-y-6 animate-[rise-in_260ms_var(--ease-out-expo)_both]">
       {/* Header */}
@@ -287,21 +253,9 @@ export default function ClassesPage() {
               : tr(`${classes.length} Lớp đang mở`, `${classes.length} Active Classes`, `開講中 ${classes.length}クラス`)}
           </Badge>
           {role === "admin" && (
-            <>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={isResettingClasses}
-                onClick={handleResetN5N2Classes}
-              >
-                {isResettingClasses
-                  ? tr("Đang đặt lại...", "Resetting...", "初期化中...")
-                  : tr("Đặt lại 4 lớp N5–N2", "Reset to N5–N2 (4 Classes)", "N5〜N2 4クラス初期化")}
-              </Button>
-              <Button size="sm" onClick={handleOpenCreateModal}>
-                <Plus className="size-4" /> {tr("Thêm lớp mới", "Add New Class", "新規クラス追加")}
-              </Button>
-            </>
+            <Button size="sm" onClick={handleOpenCreateModal}>
+              <Plus className="size-4" /> {tr("Thêm lớp mới", "Add New Class", "新規クラス追加")}
+            </Button>
           )}
         </div>
       </div>
