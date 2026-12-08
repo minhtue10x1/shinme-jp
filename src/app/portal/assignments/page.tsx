@@ -180,6 +180,7 @@ export default function AssignmentsPage() {
       explanation: "",
     };
     setFormAudioBlocks((prev) => [...prev, newBlock]);
+    setFormType("Nghe hiểu");
     const nextQs = [...formQuestions, starterQ];
     setFormQuestions(nextQs);
     setFormQuestionsCount(nextQs.length);
@@ -758,7 +759,7 @@ export default function AssignmentsPage() {
       classId: formClassId,
       className,
       level: formLevel,
-      type: formType,
+      type: cleanAudioBlocks.length > 0 ? "Nghe hiểu" : formType,
       dueDate: formDueDate,
       questionsCount: isQuiz ? formQuestions.length : Number(formQuestionsCount) || 5,
       maxScore: isQuiz ? formQuestions.length : Number(formMaxScore) || 10,
@@ -1875,9 +1876,14 @@ export default function AssignmentsPage() {
                     {tr("Thể loại bài", "Category", "カテゴリー")}
                   </label>
                   <select
-                    value={formType}
+                    value={formAudioBlocks.length > 0 ? "Nghe hiểu" : formType}
+                    disabled={formAudioBlocks.length > 0}
                     onChange={(e) => setFormType(e.target.value as any)}
-                    className="h-10 w-full rounded-xl border border-shinme-border bg-shinme-surface px-3 text-xs font-semibold text-shinme-ink focus:border-shinme-primary focus:outline-none"
+                    className={`h-10 w-full rounded-xl border border-shinme-border px-3 text-xs font-semibold text-shinme-ink focus:border-shinme-primary focus:outline-none ${
+                      formAudioBlocks.length > 0
+                        ? "cursor-not-allowed bg-slate-100 text-slate-500"
+                        : "bg-shinme-surface"
+                    }`}
                   >
                     <option value="Kanji">{tr("Kanji", "Kanji", "漢字")}</option>
                     <option value="Ngữ pháp">{tr("Ngữ pháp", "Grammar", "文法")}</option>
@@ -1886,6 +1892,15 @@ export default function AssignmentsPage() {
                     <option value="Kaiwa">{tr("Kaiwa", "Conversation", "会話")}</option>
                     <option value="Tổng hợp">{tr("Tổng hợp", "Comprehensive", "総合")}</option>
                   </select>
+                  {formAudioBlocks.length > 0 && (
+                    <p className="text-xs text-purple-800">
+                      {tr(
+                        "Đang có file nghe — cố định loại Nghe hiểu (xóa hết khối nghe nếu muốn đổi loại).",
+                        "Locked to Listening while audio blocks exist (remove all audio blocks to switch).",
+                        "音声ブロックがあるため「聴解」に固定されています（変更するには音声を全削除してください）。"
+                      )}
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
@@ -1944,7 +1959,8 @@ export default function AssignmentsPage() {
                   />
                 </div>
 
-                {/* MULTI-AUDIO-BLOCK LISTENING MONDAI EDITOR */}
+                {/* MULTI-AUDIO-BLOCK LISTENING MONDAI EDITOR (only visible when category is Nghe hiểu) */}
+                {(formType === "Nghe hiểu" || formAudioBlocks.length > 0) && (
                 <div className="sm:col-span-2 space-y-3 rounded-2xl border border-purple-200 bg-purple-50/40 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -2214,6 +2230,7 @@ export default function AssignmentsPage() {
                     </div>
                   )}
                 </div>
+                )}
 
                 {/* QUIZ / PDF IMPORT SECTION FOR ASSIGNMENTS (1 PT PER QUESTION, NO MONDAI/SKILL) */}
                 <div className="sm:col-span-2 space-y-3 rounded-2xl border border-shinme-border bg-shinme-bg/60 p-4">
