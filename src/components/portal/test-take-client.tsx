@@ -70,6 +70,7 @@ type SavedExamSession = {
   sectionRemainingSeconds?: Record<ExamSectionId, number>;
   startedSections?: Partial<Record<ExamSectionId, boolean>>;
   completedSections?: Partial<Record<ExamSectionId, boolean>>;
+  choukaiAudioCurrentSec?: number;
   questionOrder?: string[];
   updatedAt: number;
 };
@@ -312,9 +313,18 @@ export function TestTakeClient({
           }
           if (parsed.startedSections) {
             setStartedSections(parsed.startedSections);
+            if (parsed.startedSections.choukai) {
+              setChoukaiAudioStarted(true);
+            }
           }
           if (parsed.completedSections) {
             setCompletedSections(parsed.completedSections);
+          }
+          if (
+            typeof parsed.choukaiAudioCurrentSec === "number" &&
+            parsed.choukaiAudioCurrentSec > 0
+          ) {
+            setChoukaiAudioCurrentSec(parsed.choukaiAudioCurrentSec);
           }
           if (parsed.questionOrder && parsed.questionOrder.length > 0) {
             const map = new Map(test.questions.map((q) => [q.id, q]));
@@ -371,6 +381,7 @@ export function TestTakeClient({
         sectionRemainingSeconds,
         startedSections,
         completedSections,
+        choukaiAudioCurrentSec: Math.floor(choukaiAudioCurrentSec),
         questionOrder: orderedQuestions.map((q) => q.id),
         updatedAt: Date.now(),
       };
@@ -387,6 +398,7 @@ export function TestTakeClient({
     sectionRemainingSeconds,
     startedSections,
     completedSections,
+    choukaiAudioCurrentSec,
     orderedQuestions,
     storageKey,
     submittedResult,
@@ -900,6 +912,48 @@ export function TestTakeClient({
     finalizeSection,
   ]);
 
+  const handleResumeChoukaiAudio = useCallback(() => {
+    const audioEl = choukaiFullAudioRef.current;
+    if (!audioEl) {
+      toast.error(
+        tr(
+          "Không tìm thấy trình phát âm thanh. Hãy tải lại trang hoặc kiểm tra file nghe.",
+          "Audio player not ready. Please reload or check the audio file.",
+          "音声プレーヤーが見つかりません。再読み込みしてください。"
+        )
+      );
+      return;
+    }
+    setChoukaiAudioStarted(true);
+    setStartedSections((prev) => ({ ...prev, choukai: true }));
+
+    // Seek to saved position if returning after back/refresh (prevents resetting to 0)
+    if (
+      choukaiAudioCurrentSec > 1 &&
+      audioEl.currentTime < choukaiAudioCurrentSec - 1 &&
+      (!Number.isFinite(audioEl.duration) || choukaiAudioCurrentSec < audioEl.duration)
+    ) {
+      try {
+        audioEl.currentTime = choukaiAudioCurrentSec;
+      } catch {
+        // will seek on loadedmetadata
+      }
+    }
+
+    audioEl
+      .play()
+      .then(() => setChoukaiAudioPlaying(true))
+      .catch(() => {
+        toast.error(
+          tr(
+            "Không thể phát file nghe. Hãy kiểm tra kết nối mạng hoặc bấm lại nút Tiếp tục phát.",
+            "Could not play audio. Check your connection or click Resume Audio again.",
+            "音声を再生できませんでした。接続を確認してもう一度再生ボタンを押してください。"
+          )
+        );
+      });
+  }, [choukaiAudioCurrentSec, tr]);
+
   const handleStartSection = (sec: ExamSectionId) => {
     if (submittedResult || isLiveTeachingMode || isReviewMode) return;
     if (completedSections[sec]) return;
@@ -907,23 +961,31 @@ export function TestTakeClient({
 
     if (sec === "choukai" && hasFullChoukaiAudio) {
       setChoukaiAudioStarted(true);
-      setTimeout(() => {
-        const audioEl = choukaiFullAudioRef.current;
-        if (audioEl) {
-          audioEl
-            .play()
-            .then(() => setChoukaiAudioPlaying(true))
-            .catch(() => {
-              toast.error(
-                tr(
-                  "Trình duyệt chặn tự động phát. Vui lòng bấm nút Phát lại bên dưới.",
-                  "Autoplay blocked by browser. Please click Play below.",
-                  "自動再生がブロックされました。下の再生ボタンを押してください。"
-                )
-              );
-            });
+      const audioEl = choukaiFullAudioRef.current;
+      if (audioEl) {
+        if (
+          choukaiAudioCurrentSec > 1 &&
+          audioEl.currentTime < choukaiAudioCurrentSec - 1
+        ) {
+          try {
+            audioEl.currentTime = choukaiAudioCurrentSec;
+          } catch {
+            // ignore
+          }
         }
-      }, 60);
+        audioEl
+          .play()
+          .then(() => setChoukaiAudioPlaying(true))
+          .catch(() => {
+            toast.info(
+              tr(
+                "Trình duyệt chặn tự động phát. Hãy bấm nút «Tiếp tục phát» màu tím ngay bên dưới.",
+                "Autoplay blocked by browser. Click the purple «Resume Audio» button below.",
+                "自動再生がブロックされました。下の「再生を再開」ボタンを押してください。"
+              )
+            );
+          });
+      }
     }
   };
 
@@ -2010,7 +2072,17 @@ export function TestTakeClient({
             if (Number.isFinite(dur) && dur > 0) {
               const rounded = Math.round(dur);
               setChoukaiAudioTotalSec(rounded);
-              if (!startedSections.choukai && !completedSections.choukai) {
+              if (choukaiAudioCurrentSec > 1 && choukaiAudioCurrentSec < rounded) {
+                try {
+                  e.currentTarget.currentTime = choukaiAudioCurrentSec;
+                } catch {
+                  // ignore
+                }
+                setSectionRemainingSeconds((prev) => ({
+                  ...prev,
+                  choukai: Math.max(0, Math.ceil(rounded - choukaiAudioCurrentSec)),
+                }));
+              } else if (!startedSections.choukai && !completedSections.choukai) {
                 setSectionRemainingSeconds((prev) => ({ ...prev, choukai: rounded }));
               }
             }
@@ -2023,6 +2095,16 @@ export function TestTakeClient({
               const left = Math.max(0, Math.ceil(dur - cur));
               setSectionRemainingSeconds((prev) => ({ ...prev, choukai: left }));
             }
+          }}
+          onError={() => {
+            setChoukaiAudioPlaying(false);
+            toast.error(
+              tr(
+                "Không tải được file nghe Choukai. Hãy kiểm tra kết nối mạng hoặc báo Sensei kiểm tra lại link audio.",
+                "Failed to load Choukai audio file. Check network or ask Sensei to verify the audio URL.",
+                "聴解音声を読み込めませんでした。ネットワークまたは音声URLを確認してください。"
+              )
+            );
           }}
           onPlay={() => setChoukaiAudioPlaying(true)}
           onPause={() => setChoukaiAudioPlaying(false)}
@@ -2037,10 +2119,10 @@ export function TestTakeClient({
         />
       )}
 
-      {/* FULL CHOUKAI LISTENING STATUS BAR (visible while inside Choukai section) */}
+      {/* FULL CHOUKAI LISTENING STATUS BAR (always visible inside Choukai once started or returning after back/refresh) */}
       {hasFullChoukaiAudio &&
         activeSection === "choukai" &&
-        (choukaiAudioStarted || isLiveTeachingMode) && (
+        (choukaiAudioStarted || startedSections.choukai || isLiveTeachingMode) && (
           <div className="rounded-2xl border border-purple-200 bg-purple-50/70 p-4 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -2053,10 +2135,16 @@ export function TestTakeClient({
                   </p>
                   <p className="text-xs text-purple-800">
                     {choukaiAudioPlaying
-                      ? tr("Đang phát liên tục chuẩn JLPT (không tua lại) — tự động chốt khi hết băng nghe", "Playing continuously (no rewind) — auto-locks when finished", "連続再生中（巻き戻し不可）— 終了時に自動確定")
+                      ? tr("Đang phát liên tục chuẩn JLPT (không tua lại) — tự động nộp phần nghe khi hết băng", "Playing continuously (no rewind) — auto-submits when finished", "連続再生中（巻き戻し不可）— 終了時に自動提出")
                       : completedSections.choukai
-                        ? tr("File nghe đã kết thúc — phần 聴解 đã được chốt.", "Audio finished — Listening section locked.", "音声が終了しました — 聴解パート確定済み。")
-                        : tr("Nhấn Phát nếu trình duyệt tạm dừng âm thanh.", "Click Play if audio was paused.", "一時停止した場合は再生ボタンを押してください。")}
+                        ? tr("File nghe đã kết thúc — phần 聴解 đã được nộp và chấm điểm.", "Audio finished — Listening section submitted.", "音声終了 — 聴解パート提出済み。")
+                        : choukaiAudioCurrentSec > 1
+                          ? tr(
+                              `Băng nghe đang tạm dừng tại ${formatMMSS(choukaiAudioCurrentSec)} (sau khi thoát ra vào lại). Bấm «Tiếp tục phát» để nghe tiếp!`,
+                              `Audio paused at ${formatMMSS(choukaiAudioCurrentSec)}. Click «Resume Audio» to continue!`,
+                              `音声は ${formatMMSS(choukaiAudioCurrentSec)} で一時停止中です。「再生を再開」を押して続けてください！`
+                            )
+                          : tr("Nhấn «Phát băng nghe» để bắt đầu nghe âm thanh.", "Click «Play Audio» to start listening.", "「音声を再生」を押して開始してください。")}
                   </p>
                 </div>
               </div>
@@ -2065,11 +2153,17 @@ export function TestTakeClient({
                 {!choukaiAudioPlaying && !completedSections.choukai && (
                   <button
                     type="button"
-                    onClick={() => choukaiFullAudioRef.current?.play().catch(() => {})}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-purple-700 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-purple-800"
+                    onClick={handleResumeChoukaiAudio}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-purple-700 px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-purple-800"
                   >
                     <Play className="h-3.5 w-3.5" />
-                    {tr("Tiếp tục phát", "Resume Audio", "再生を再開")}
+                    {choukaiAudioCurrentSec > 1
+                      ? tr(
+                          `Tiếp tục phát (${formatMMSS(choukaiAudioCurrentSec)})`,
+                          `Resume Audio (${formatMMSS(choukaiAudioCurrentSec)})`,
+                          `再生を再開 (${formatMMSS(choukaiAudioCurrentSec)})`
+                        )
+                      : tr("Phát băng nghe", "Play Audio", "音声を再生")}
                   </button>
                 )}
                 {isLiveTeachingMode && choukaiAudioPlaying && (
