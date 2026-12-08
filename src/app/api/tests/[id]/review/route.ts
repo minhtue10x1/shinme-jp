@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getAdminAuth, getAdminDb, isFirebaseAdminConfigured } from "@/lib/firebase-admin";
 import type { JLPTTestDoc, TestAnswerKeyDoc, TestAnswerKeyEntry, TestSubmissionDoc } from "@/lib/db/schema";
-import { inferQuestionSection } from "@/lib/jlpt-barem";
+import { computeOfficialJLPTScores, inferQuestionSection } from "@/lib/jlpt-barem";
+import type { ExamSectionId } from "@/lib/test-center-store";
 
 export const runtime = "nodejs";
 
@@ -42,15 +43,13 @@ export async function GET(
       return NextResponse.json({ error: "Missing testId." }, { status: 400 });
     }
 
-    const [userSnap, testSnap, keySnap, subsSnap] = await Promise.all([
+    const reqUrl = new URL(request.url);
+    const requestedStudentId = reqUrl.searchParams.get("studentId")?.trim() || "";
+
+    const [userSnap, testSnap, keySnap] = await Promise.all([
       adminDb.collection("users").doc(uid).get(),
       adminDb.collection("tests").doc(testId).get(),
       adminDb.collection("test_answer_keys").doc(testId).get(),
-      adminDb
-        .collection("test_submissions")
-        .where("testId", "==", testId)
-        .where("studentId", "==", uid)
-        .get(),
     ]);
 
     if (!testSnap.exists) {
@@ -59,6 +58,13 @@ export async function GET(
 
     const role = userSnap.exists ? (userSnap.data()?.role as string | undefined) : "guest";
     const isTeacher = role === "sensei" || role === "admin";
+    const targetStudentId = isTeacher && requestedStudentId ? requestedStudentId : uid;
+
+    const subsSnap = await adminDb
+      .collection("test_submissions")
+      .where("testId", "==", testId)
+      .where("studentId", "==", targetStudentId)
+      .get();
 
     const submissions = subsSnap.docs
       .map((d) => d.data() as TestSubmissionDoc)
@@ -118,8 +124,30 @@ export async function GET(
       }
     }
 
+    let enrichedSubmission = latestSubmission;
+    if (latestSubmission && !latestSubmission.jlptScores) {
+      const presentSecs: ExamSectionId[] = (["goi", "bunpou_dokkai", "choukai"] as ExamSectionId[]).filter(
+        (sec) => (testDoc.questions || []).some((q) => inferQuestionSection(q) === sec)
+      );
+      const completedSecs =
+        latestSubmission.completedSections && latestSubmission.completedSections.length > 0
+          ? latestSubmission.completedSections
+          : presentSecs;
+      const computedJlpt = computeOfficialJLPTScores({
+        questions: testDoc.questions || [],
+        answers: latestSubmission.answers || {},
+        answerKeyMap,
+        completedSections: completedSecs,
+        level: testDoc.level,
+      });
+      enrichedSubmission = {
+        ...latestSubmission,
+        jlptScores: computedJlpt,
+      };
+    }
+
     return NextResponse.json({
-      submission: latestSubmission,
+      submission: enrichedSubmission,
       correctCount,
       answerKey: visibleAnswerKey,
       ...(canSeeChoukaiScript && keyDoc?.choukaiMarkers

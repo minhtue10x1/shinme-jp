@@ -89,9 +89,11 @@ function formatMMSS(totalSeconds: number): string {
 export function TestTakeClient({
   testId,
   initialMode = "take",
+  reviewStudentId,
 }: {
   testId: string;
   initialMode?: "take" | "review" | "live";
+  reviewStudentId?: string;
 }) {
   const { user: currentUser, firebaseUser, role } = useRole();
   const { lang, tr } = useTranslation();
@@ -132,7 +134,11 @@ export function TestTakeClient({
           setReviewError(null);
         }
         const idToken = await firebaseUser!.getIdToken();
-        const res = await fetch(`/api/tests/${encodeURIComponent(testId)}/review`, {
+        const reviewUrl =
+          isReviewMode && reviewStudentId
+            ? `/api/tests/${encodeURIComponent(testId)}/review?studentId=${encodeURIComponent(reviewStudentId)}`
+            : `/api/tests/${encodeURIComponent(testId)}/review`;
+        const res = await fetch(reviewUrl, {
           headers: { Authorization: `Bearer ${idToken}` },
         });
         const data = await res.json().catch(() => ({}));
@@ -205,6 +211,12 @@ export function TestTakeClient({
           }
 
           if (isReviewMode || sub.isComplete === true) {
+            if (isReviewMode && reviewStudentId) {
+              setReviewedStudentInfo({
+                name: sub.studentName || "Học viên",
+                code: sub.studentCode || "",
+              });
+            }
             setSubmittedResult({
               score: sub.score,
               totalPoints: sub.totalPoints,
@@ -232,7 +244,7 @@ export function TestTakeClient({
     return () => {
       cancelled = true;
     };
-  }, [isReviewMode, isLiveTeachingMode, firebaseUser, firestoreTest, testId, lang]);
+  }, [isReviewMode, isLiveTeachingMode, firebaseUser, firestoreTest, testId, reviewStudentId, lang]);
 
   const test: JLPTTest =
     (firestoreTest as any) ?? tests.find((t) => t.id === testId) ?? tests[0];
@@ -293,6 +305,10 @@ export function TestTakeClient({
   const [scriptOffsetSec, setScriptOffsetSec] = useState(0);
   const activeCueRef = useRef<HTMLButtonElement | null>(null);
   const [restoredFromStorage, setRestoredFromStorage] = useState(false);
+  const [reviewedStudentInfo, setReviewedStudentInfo] = useState<{
+    name: string;
+    code: string;
+  } | null>(null);
   const [sectionResults, setSectionResults] = useState<
     Partial<Record<ExamSectionId, SectionScoreResult>>
   >({});
@@ -1303,6 +1319,25 @@ export function TestTakeClient({
   if (submittedResult) {
     return (
       <div className="space-y-6 pb-16">
+        {reviewedStudentInfo && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-5 py-3.5 text-xs font-extrabold text-[#135E36]">
+            <span className="inline-flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 shrink-0" />
+              {tr(
+                `Đang xem chi tiết bài làm của học viên: ${reviewedStudentInfo.name} (${reviewedStudentInfo.code})`,
+                `Reviewing student attempt: ${reviewedStudentInfo.name} (${reviewedStudentInfo.code})`,
+                `受講生の解答詳細を表示中：${reviewedStudentInfo.name}（${reviewedStudentInfo.code}）`
+              )}
+            </span>
+            <Link
+              href={`/portal/gradebook?testId=${test.id}`}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-3 py-1.5 text-xs font-bold text-[#135E36] hover:bg-emerald-50"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              {tr("Quay lại Sổ điểm", "Back to Gradebook", "成績表へ戻る")}
+            </Link>
+          </div>
+        )}
         {/* Top Result Banner with Shinme Mascot ("Cố lên! ♡") */}
         <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
           <div

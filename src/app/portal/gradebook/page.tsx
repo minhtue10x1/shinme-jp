@@ -126,19 +126,33 @@ export default function GradebookPage() {
           ? studentSubs.reduce((best, curr) => (curr.score > best.score ? curr : best))
           : null;
 
-      const status: "Đạt" | "Chưa đạt" | "Chưa làm" = !bestSub
+      const status: "Đạt" | "Chưa đạt" | "Đang làm dở" | "Chưa làm" = !bestSub
         ? "Chưa làm"
-        : bestSub.passed
-          ? "Đạt"
-          : "Chưa đạt";
+        : bestSub.isComplete === false
+          ? "Đang làm dở"
+          : bestSub.passed
+            ? "Đạt"
+            : "Chưa đạt";
+
+      const langScore = bestSub?.jlptScores?.langKnowledge?.scaledScore ?? null;
+      const readScore = bestSub?.jlptScores?.reading?.scaledScore ?? null;
+      const listenScore =
+        bestSub?.jlptScores?.listening?.scaledScore ??
+        bestSub?.sectionResults?.choukai?.scaledScore ??
+        null;
 
       return {
-        studentId: st.uid,
+        studentId: bestSub?.studentId || st.uid,
         studentCode: st.code,
         studentName: st.fullName,
         email: st.email,
         score: bestSub ? bestSub.score : null,
         totalPoints: getJLPTDisplayMaxScore(activeTest),
+        langScore,
+        readScore,
+        listenScore,
+        completedSectionsCount: bestSub?.completedSections?.length ?? (bestSub ? 3 : 0),
+        isComplete: bestSub ? bestSub.isComplete !== false : false,
         passed: bestSub ? bestSub.passed : false,
         durationSeconds: bestSub ? bestSub.durationSeconds : null,
         submittedAt: bestSub ? bestSub.submittedAt : null,
@@ -160,11 +174,19 @@ export default function GradebookPage() {
           email: "hocvien@shinme.edu.vn",
           score: sub.score,
           totalPoints: getJLPTDisplayMaxScore(activeTest),
+          langScore: sub.jlptScores?.langKnowledge?.scaledScore ?? null,
+          readScore: sub.jlptScores?.reading?.scaledScore ?? null,
+          listenScore:
+            sub.jlptScores?.listening?.scaledScore ??
+            sub.sectionResults?.choukai?.scaledScore ??
+            null,
+          completedSectionsCount: sub.completedSections?.length ?? 3,
+          isComplete: sub.isComplete !== false,
           passed: sub.passed,
           durationSeconds: sub.durationSeconds,
           submittedAt: sub.submittedAt,
           attemptsCount: 1,
-          status: sub.passed ? "Đạt" : "Chưa đạt",
+          status: sub.isComplete === false ? "Đang làm dở" : sub.passed ? "Đạt" : "Chưa đạt",
         });
       }
     }
@@ -184,6 +206,7 @@ export default function GradebookPage() {
   }, [activeTest, classStudents, submissions, searchStudent]);
 
   // Metrics
+  const isJLPTExam = Boolean(activeTest && getJLPTDisplayMaxScore(activeTest) === 180);
   const completedRows = gradebookRows.filter((r) => r.score !== null);
   const classAvgScore =
     completedRows.length > 0
@@ -192,6 +215,14 @@ export default function GradebookPage() {
         completedRows.length
       )
       : 0;
+  const avgBucket = (getter: (r: (typeof gradebookRows)[number]) => number | null) => {
+    const vals = gradebookRows.map(getter).filter((v): v is number => v !== null);
+    if (vals.length === 0) return null;
+    return Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
+  };
+  const avgLangScore = avgBucket((r) => r.langScore);
+  const avgReadScore = avgBucket((r) => r.readScore);
+  const avgListenScore = avgBucket((r) => r.listenScore);
   const passCount = gradebookRows.filter((r) => r.status === "Đạt").length;
   const failCount = gradebookRows.filter((r) => r.status === "Chưa đạt").length;
   const notTakenCount = gradebookRows.filter((r) => r.status === "Chưa làm").length;
@@ -219,8 +250,15 @@ export default function GradebookPage() {
       tr("Họ và Tên", "Full Name", "氏名"),
       tr("Lớp", "Class", "クラス"),
       tr("Mã Đề Thi", "Exam Code", "試験コード"),
-      tr("Điểm Số", "Score", "得点"),
-      tr("Tổng Điểm", "Total Points", "満点"),
+      ...(isJLPTExam
+        ? [
+            tr("言語知識 (Goi+Ngữ pháp /60)", "Language Knowledge (/60)", "言語知識 (/60)"),
+            tr("読解 (Đọc hiểu /60)", "Reading (/60)", "読解 (/60)"),
+            tr("聴解 (Nghe hiểu /60)", "Listening (/60)", "聴解 (/60)"),
+          ]
+        : []),
+      tr("Tổng Điểm", "Total Score", "合計得点"),
+      tr("Thang Điểm", "Max Score", "満点"),
       tr("Thời Gian Làm Bài (MM:SS)", "Duration (MM:SS)", "所要時間 (MM:SS)"),
       tr("Số Lần Làm", "Attempts", "受験回数"),
       tr("Trạng Thái", "Status", "判定"),
@@ -232,13 +270,20 @@ export default function GradebookPage() {
       `"${row.studentName}"`,
       `"${activeTest.className}"`,
       activeTest.code,
+      ...(isJLPTExam
+        ? [
+            row.langScore !== null ? String(row.langScore) : "--",
+            row.readScore !== null ? String(row.readScore) : "--",
+            row.listenScore !== null ? String(row.listenScore) : "--",
+          ]
+        : []),
       row.score !== null ? String(row.score) : tr("Chưa nộp", "Not submitted", "未提出"),
       String(row.totalPoints),
       row.durationSeconds !== null
         ? formatDurationMMSS(row.durationSeconds)
         : "--:--",
       String(row.attemptsCount),
-      row.status === "Đạt" ? tr("Đạt", "Pass", "合格") : row.status === "Chưa đạt" ? tr("Chưa đạt", "Fail", "不合格") : tr("Chưa làm", "Pending", "未受験"),
+      row.status,
       row.submittedAt ? new Date(row.submittedAt).toLocaleString(lang === "vi" ? "vi-VN" : lang === "ja" ? "ja-JP" : "en-US") : "--",
     ]);
 
@@ -460,7 +505,13 @@ export default function GradebookPage() {
                   </span>
                 </p>
                 <p className="mt-1 text-xs text-shinme-muted">
-                  {tr(`Chuẩn: ${activeTest.passScore}đ`, `Pass: ${activeTest.passScore} pts`, `合格点：${activeTest.passScore}点`)}
+                  {isJLPTExam ? (
+                    <span className="font-mono">
+                      {tr("言語", "Lang", "言語")}: {avgLangScore ?? "--"} · {tr("読解", "Read", "読解")}: {avgReadScore ?? "--"} · {tr("聴解", "List", "聴解")}: {avgListenScore ?? "--"}
+                    </span>
+                  ) : (
+                    tr(`Chuẩn: ${activeTest.passScore}đ`, `Pass: ${activeTest.passScore} pts`, `合格点：${activeTest.passScore}点`)
+                  )}
                 </p>
               </div>
 
@@ -535,68 +586,134 @@ export default function GradebookPage() {
                     <tr className="border-b border-shinme-line text-shinme-muted">
                       <th className="py-2.5 px-3 font-bold">{tr("Mã HV", "ID", "ID")}</th>
                       <th className="py-2.5 px-3 font-bold">{tr("Họ và tên", "Full Name", "氏名")}</th>
-                      <th className="py-2.5 px-3 font-bold">Email</th>
-                      <th className="py-2.5 px-3 font-bold">{tr("Điểm số", "Score", "得点")}</th>
-                      <th className="py-2.5 px-3 font-bold">{tr("Lượt nộp", "Attempts", "回数")}</th>
-                      <th className="py-2.5 px-3 font-bold">{tr("Thời gian làm", "Duration", "所要時間")}</th>
+                      {isJLPTExam ? (
+                        <>
+                          <th className="py-2.5 px-3 font-jp font-bold">{tr("言語知識 (/60)", "Goi+Bunpou (/60)", "言語知識 (/60)")}</th>
+                          <th className="py-2.5 px-3 font-jp font-bold">{tr("読解 (/60)", "Dokkai (/60)", "読解 (/60)")}</th>
+                          <th className="py-2.5 px-3 font-jp font-bold">{tr("聴解 (/60)", "Choukai (/60)", "聴解 (/60)")}</th>
+                          <th className="py-2.5 px-3 font-bold">{tr("Tổng (/180)", "Total (/180)", "合計 (/180)")}</th>
+                        </>
+                      ) : (
+                        <th className="py-2.5 px-3 font-bold">{tr("Điểm số", "Score", "得点")}</th>
+                      )}
                       <th className="py-2.5 px-3 font-bold">{tr("Thời gian nộp", "Submitted At", "提出日時")}</th>
                       <th className="py-2.5 px-3 font-bold">{tr("Trạng thái", "Status", "判定")}</th>
+                      <th className="py-2.5 px-3 text-right font-bold">{tr("Chi tiết", "Detail", "詳細")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-shinme-line">
-                    {gradebookRows.map((row) => (
-                      <tr key={row.studentId} className="hover:bg-shinme-bg/50">
-                        <td className="py-3 px-3 font-mono font-bold text-shinme-muted">
-                          {row.studentCode}
-                        </td>
-                        <td className="py-3 px-3 font-bold text-shinme-ink">
-                          {row.studentName}
-                        </td>
-                        <td className="py-3 px-3 text-shinme-muted">
-                          {row.email}
-                        </td>
-                        <td className="py-3 px-3">
-                          {row.score !== null ? (
-                            <span className="font-mono text-sm font-black text-shinme-primary">
-                              {row.score}/{row.totalPoints}{tr("đ", " pts", "点")}
-                            </span>
+                    {gradebookRows.map((row) => {
+                      const hasAttempt = row.score !== null;
+                      return (
+                        <tr key={row.studentId} className="hover:bg-shinme-bg/60">
+                          <td className="py-3 px-3 font-mono font-bold text-shinme-muted">
+                            {row.studentCode}
+                          </td>
+                          <td className="py-3 px-3">
+                            {hasAttempt && activeTest ? (
+                              <Link
+                                href={`/portal/tests/${activeTest.id}/take?mode=review&studentId=${encodeURIComponent(row.studentId)}`}
+                                className="font-bold text-shinme-ink hover:text-shinme-primary hover:underline"
+                              >
+                                {row.studentName}
+                              </Link>
+                            ) : (
+                              <span className="font-bold text-shinme-ink">{row.studentName}</span>
+                            )}
+                            <p className="text-xs text-shinme-muted">{row.email}</p>
+                          </td>
+                          {isJLPTExam ? (
+                            <>
+                              <td className="py-3 px-3 font-mono font-bold">
+                                {row.langScore !== null ? (
+                                  <span className={row.langScore >= 19 ? "text-[#135E36]" : "text-rose-600"}>
+                                    {row.langScore}/60
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400">--/60</span>
+                                )}
+                              </td>
+                              <td className="py-3 px-3 font-mono font-bold">
+                                {row.readScore !== null ? (
+                                  <span className={row.readScore >= 19 ? "text-[#135E36]" : "text-rose-600"}>
+                                    {row.readScore}/60
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400">--/60</span>
+                                )}
+                              </td>
+                              <td className="py-3 px-3 font-mono font-bold">
+                                {row.listenScore !== null ? (
+                                  <span className={row.listenScore >= 19 ? "text-[#135E36]" : "text-rose-600"}>
+                                    {row.listenScore}/60
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400">--/60</span>
+                                )}
+                              </td>
+                              <td className="py-3 px-3">
+                                {hasAttempt ? (
+                                  <span className="font-mono text-sm font-black text-shinme-primary">
+                                    {row.score}/{row.totalPoints}{tr("đ", " pts", "点")}
+                                  </span>
+                                ) : (
+                                  <span className="font-mono text-slate-400">--/{row.totalPoints}</span>
+                                )}
+                              </td>
+                            </>
                           ) : (
-                            <span className="text-slate-400 font-mono">--/{row.totalPoints}{tr("đ", " pts", "点")}</span>
+                            <td className="py-3 px-3">
+                              {hasAttempt ? (
+                                <span className="font-mono text-sm font-black text-shinme-primary">
+                                  {row.score}/{row.totalPoints}{tr("đ", " pts", "点")}
+                                </span>
+                              ) : (
+                                <span className="font-mono text-slate-400">--/{row.totalPoints}{tr("đ", " pts", "点")}</span>
+                              )}
+                            </td>
                           )}
-                        </td>
-                        <td className="py-3 px-3 font-mono text-shinme-muted">
-                          {row.attemptsCount}
-                        </td>
-                        <td className="py-3 px-3 font-mono text-shinme-muted">
-                          {row.durationSeconds !== null
-                            ? formatDurationMMSS(row.durationSeconds)
-                            : "--:--"}
-                        </td>
-                        <td className="py-3 px-3 text-shinme-muted">
-                          {row.submittedAt
-                            ? new Date(row.submittedAt).toLocaleDateString(lang === "vi" ? "vi-VN" : lang === "ja" ? "ja-JP" : "en-US", {
-                              day: "2-digit",
-                              month: "2-digit",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })
-                            : "--"}
-                        </td>
-                        <td className="py-3 px-3">
-                          {row.status === "Đạt" ? (
-                            <Badge tone="leaf">
-                              <CheckCircle2 className="size-3" /> {tr("Đạt", "Pass", "合格")}
-                            </Badge>
-                          ) : row.status === "Chưa đạt" ? (
-                            <Badge tone="warn">
-                              <XCircle className="size-3" /> {tr("Chưa đạt", "Fail", "不合格")}
-                            </Badge>
-                          ) : (
-                            <Badge tone="neutral">{tr("Chưa làm", "Pending", "未受験")}</Badge>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                          <td className="py-3 px-3 text-shinme-muted">
+                            {row.submittedAt
+                              ? new Date(row.submittedAt).toLocaleDateString(lang === "vi" ? "vi-VN" : lang === "ja" ? "ja-JP" : "en-US", {
+                                day: "2-digit",
+                                month: "2-digit",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })
+                              : "--"}
+                          </td>
+                          <td className="py-3 px-3">
+                            {row.status === "Đạt" ? (
+                              <Badge tone="leaf">
+                                <CheckCircle2 className="size-3" /> {tr("Đạt", "Pass", "合格")}
+                              </Badge>
+                            ) : row.status === "Đang làm dở" ? (
+                              <Badge tone="warn">
+                                {tr(`Đang làm (${row.completedSectionsCount}/3)`, `In progress (${row.completedSectionsCount}/3)`, `受験中 (${row.completedSectionsCount}/3)`)}
+                              </Badge>
+                            ) : row.status === "Chưa đạt" ? (
+                              <Badge tone="warn">
+                                <XCircle className="size-3" /> {tr("Chưa đạt", "Fail", "不合格")}
+                              </Badge>
+                            ) : (
+                              <Badge tone="neutral">{tr("Chưa làm", "Pending", "未受験")}</Badge>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 text-right">
+                            {hasAttempt && activeTest ? (
+                              <Link
+                                href={`/portal/tests/${activeTest.id}/take?mode=review&studentId=${encodeURIComponent(row.studentId)}`}
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-extrabold text-[#135E36] transition hover:bg-emerald-100"
+                              >
+                                {tr("Xem bài làm", "View Attempt", "解答を見る")}
+                              </Link>
+                            ) : (
+                              <span className="text-xs text-slate-400">--</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

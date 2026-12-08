@@ -6,10 +6,10 @@ export default async function StudentExamTakePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ mode?: string }>;
+  searchParams: Promise<{ mode?: string; studentId?: string }>;
 }) {
   const { id } = await params;
-  const { mode } = await searchParams;
+  const { mode, studentId } = await searchParams;
   const initialMode =
     mode === "review" || mode === "live" ? mode : "take";
 
@@ -21,7 +21,11 @@ export default async function StudentExamTakePage({
         </div>
       }
     >
-      <TestTakeClient testId={id} initialMode={initialMode} />
+      <TestTakeClient
+        testId={id}
+        initialMode={initialMode}
+        reviewStudentId={studentId}
+      />
     </Suspense>
   );
 }
