@@ -23,6 +23,7 @@ import {
   Save,
   Search,
   Send,
+  Star,
   Trash2,
   Upload,
   UserCheck,
@@ -297,6 +298,29 @@ export default function AssignmentsPage() {
     } finally {
       setUploadingReadingBlockId(null);
     }
+  };
+
+  const handleAddManualStarQuestion = () => {
+    const idx = formQuestions.length + 1;
+    const newQ: TestQuestion = {
+      id: `asg-star-${Date.now().toString(36)}-${idx}`,
+      type: "star",
+      section: "bunpou_dokkai",
+      mondaiLabel: "",
+      points: 1,
+      prompt: tr("★ に入る最もよいものを1つ選びなさい。", "Choose the best answer for ★.", "★ に入る最もよいものを1つ選びなさい。"),
+      starPrefix: "",
+      starSuffix: "",
+      starSlotIndex: 2,
+      options: ["", "", "", ""],
+      correctIndex: -1,
+      grammarPoint: "",
+      explanation: "",
+    };
+    const next = [...formQuestions, newQ];
+    setFormQuestions(next);
+    setFormQuestionsCount(next.length);
+    setFormMaxScore(next.length);
   };
 
   const handleAddAudioBlock = () => {
@@ -1635,6 +1659,44 @@ export default function AssignmentsPage() {
                           <FuriganaText text={q.prompt} />
                         </div>
 
+                        {q.type === "star" && (
+                          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/50 p-3 font-jp text-sm leading-loose text-slate-900">
+                            <span className="font-bold">
+                              <FuriganaText text={q.starPrefix || ""} />
+                            </span>
+                            {[0, 1, 2, 3].map((slotIdx) => {
+                              const isStar = (q.starSlotIndex ?? 2) === slotIdx;
+                              if (isStar) {
+                                return (
+                                  <span
+                                    key={slotIdx}
+                                    className="inline-flex min-h-8 min-w-16 items-center justify-center gap-1 rounded-lg border-2 border-amber-500 bg-amber-100 px-2.5 py-0.5 text-xs font-extrabold text-amber-950"
+                                  >
+                                    <Star className="size-3.5 fill-amber-500 text-amber-600" />
+                                    {chosen !== undefined && q.options[chosen] ? (
+                                      <FuriganaText text={q.options[chosen]} />
+                                    ) : (
+                                      <span>★</span>
+                                    )}
+                                  </span>
+                                );
+                              }
+                              return (
+                                <span
+                                  key={slotIdx}
+                                  className="inline-flex min-w-12 items-end justify-center border-b-2 border-slate-500 px-1.5 text-xs text-transparent select-none"
+                                  aria-hidden="true"
+                                >
+                                  ＿＿＿
+                                </span>
+                              );
+                            })}
+                            <span className="font-bold">
+                              <FuriganaText text={q.starSuffix || ""} />
+                            </span>
+                          </div>
+                        )}
+
                         <div className="grid gap-2 sm:grid-cols-2">
                           {q.options.map((opt, optIdx) => {
                             const isSelected = chosen === optIdx;
@@ -2115,6 +2177,39 @@ export default function AssignmentsPage() {
                         <div className="font-jp text-base font-bold leading-relaxed text-shinme-ink">
                           <FuriganaText text={q.prompt} />
                         </div>
+                        {q.type === "star" && (
+                          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/50 p-3 font-jp text-sm leading-loose text-slate-900">
+                            <span className="font-bold">
+                              <FuriganaText text={q.starPrefix || ""} />
+                            </span>
+                            {[0, 1, 2, 3].map((slotIdx) => {
+                              const isStar = (q.starSlotIndex ?? 2) === slotIdx;
+                              if (isStar) {
+                                return (
+                                  <span
+                                    key={slotIdx}
+                                    className="inline-flex min-h-8 min-w-16 items-center justify-center gap-1 rounded-lg border-2 border-amber-500 bg-amber-100 px-2.5 py-0.5 text-xs font-extrabold text-amber-950"
+                                  >
+                                    <Star className="size-3.5 fill-amber-500 text-amber-600" />
+                                    <span>★</span>
+                                  </span>
+                                );
+                              }
+                              return (
+                                <span
+                                  key={slotIdx}
+                                  className="inline-flex min-w-12 items-end justify-center border-b-2 border-slate-500 px-1.5 text-xs text-transparent select-none"
+                                  aria-hidden="true"
+                                >
+                                  ＿＿＿
+                                </span>
+                              );
+                            })}
+                            <span className="font-bold">
+                              <FuriganaText text={q.starSuffix || ""} />
+                            </span>
+                          </div>
+                        )}
                         <div className="grid gap-2 sm:grid-cols-2">
                           {q.options.map((opt, optIdx) => (
                             <div
@@ -3106,6 +3201,16 @@ export default function AssignmentsPage() {
                           {tr("Nhập đáp án nhanh", "Batch Answers", "一括解答入力")}
                         </button>
                       )}
+                      {(formType === "Ngữ pháp" || formType === "Tổng hợp") && (
+                        <button
+                          type="button"
+                          onClick={handleAddManualStarQuestion}
+                          className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-extrabold text-amber-900 hover:bg-amber-100"
+                        >
+                          <Star className="size-3.5 fill-amber-500 text-amber-600" />
+                          {tr("+ Câu dấu sao ★", "+ Star ★ Question", "+ ★並べ替え問題")}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={handleAddManualQuizQuestion}
@@ -3157,12 +3262,48 @@ export default function AssignmentsPage() {
                                 missing ? "border-amber-300" : "border-shinme-border"
                               }`}
                             >
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
                                   <span className="rounded-md bg-shinme-primary px-2 py-0.5 font-mono text-xs font-bold text-white">
                                     {tr(`Câu ${qIdx + 1}`, `Q${qIdx + 1}`, `問${qIdx + 1}`)}
                                   </span>
                                   <span className="text-xs font-bold text-shinme-muted">{tr("1đ", "1 pt", "1点")}</span>
+                                  {(formType === "Ngữ pháp" || formType === "Tổng hợp" || q.type === "star") && (
+                                    <select
+                                      value={q.type === "star" ? "star" : "standard"}
+                                      onChange={(e) => {
+                                        const nextType = e.target.value as "standard" | "star";
+                                        setFormQuestions((prev) =>
+                                          prev.map((item) =>
+                                            item.id === q.id
+                                              ? {
+                                                  ...item,
+                                                  type: nextType,
+                                                  ...(nextType === "star"
+                                                    ? {
+                                                        starPrefix: item.starPrefix || "",
+                                                        starSuffix: item.starSuffix || "",
+                                                        starSlotIndex: item.starSlotIndex ?? 2,
+                                                        prompt:
+                                                          item.prompt ||
+                                                          "★ に入る最もよいものを1つ選びなさい。",
+                                                      }
+                                                    : {}),
+                                                }
+                                              : item
+                                          )
+                                        );
+                                      }}
+                                      className={`rounded-lg border px-2 py-0.5 text-xs font-bold ${
+                                        q.type === "star"
+                                          ? "border-amber-300 bg-amber-50 text-amber-900"
+                                          : "border-slate-200 bg-slate-50 text-slate-700"
+                                      }`}
+                                    >
+                                      <option value="standard">{tr("Trắc nghiệm chuẩn", "Standard", "標準選択")}</option>
+                                      <option value="star">{tr("★ Câu dấu sao", "★ Star Question", "★ 並べ替え")}</option>
+                                    </select>
+                                  )}
                                   {missing && (
                                     <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-900">
                                       {tr("Chưa chọn đáp án", "Pick answer", "正解未選択")}
@@ -3182,6 +3323,75 @@ export default function AssignmentsPage() {
                                   {tr("Xóa", "Delete", "削除")}
                                 </button>
                               </div>
+
+                              {q.type === "star" && (
+                                <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/50 p-3">
+                                  <div className="grid gap-2 sm:grid-cols-3">
+                                    <input
+                                      type="text"
+                                      value={q.starPrefix || ""}
+                                      onChange={(e) =>
+                                        setFormQuestions((prev) =>
+                                          prev.map((item) =>
+                                            item.id === q.id ? { ...item, starPrefix: e.target.value } : item
+                                          )
+                                        )
+                                      }
+                                      placeholder={tr("Vế đầu (trước 4 ô trống)", "Prefix clause", "前半文")}
+                                      className="rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 font-jp text-xs text-slate-900"
+                                    />
+                                    <select
+                                      value={q.starSlotIndex ?? 2}
+                                      onChange={(e) =>
+                                        setFormQuestions((prev) =>
+                                          prev.map((item) =>
+                                            item.id === q.id
+                                              ? { ...item, starSlotIndex: Number(e.target.value) }
+                                              : item
+                                          )
+                                        )
+                                      }
+                                      className="rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-bold text-amber-900"
+                                    >
+                                      <option value={0}>★ ___ ___ ___ (Ô 1)</option>
+                                      <option value={1}>___ ★ ___ ___ (Ô 2)</option>
+                                      <option value={2}>___ ___ ★ ___ (Ô 3 · JLPT)</option>
+                                      <option value={3}>___ ___ ___ ★ (Ô 4)</option>
+                                    </select>
+                                    <input
+                                      type="text"
+                                      value={q.starSuffix || ""}
+                                      onChange={(e) =>
+                                        setFormQuestions((prev) =>
+                                          prev.map((item) =>
+                                            item.id === q.id ? { ...item, starSuffix: e.target.value } : item
+                                          )
+                                        )
+                                      }
+                                      placeholder={tr("Vế cuối (sau 4 ô trống)", "Suffix clause", "後半文")}
+                                      className="rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 font-jp text-xs text-slate-900"
+                                    />
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-white px-3 py-2 font-jp text-xs text-slate-900">
+                                    <FuriganaText text={q.starPrefix || ""} />
+                                    {[0, 1, 2, 3].map((slotIdx) =>
+                                      (q.starSlotIndex ?? 2) === slotIdx ? (
+                                        <span
+                                          key={slotIdx}
+                                          className="rounded border border-amber-500 bg-amber-100 px-2 py-0.5 font-bold text-amber-900"
+                                        >
+                                          ★
+                                        </span>
+                                      ) : (
+                                        <span key={slotIdx} className="border-b border-slate-500 px-3 text-transparent">
+                                          __
+                                        </span>
+                                      )
+                                    )}
+                                    <FuriganaText text={q.starSuffix || ""} />
+                                  </div>
+                                </div>
+                              )}
 
                               <input
                                 type="text"
