@@ -1,4 +1,4 @@
-import { collection, doc, getDocs, updateDoc } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDocs, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import {
   getClasses,
@@ -52,15 +52,33 @@ export async function migrateLegacyN3ClassData(): Promise<number> {
     }
   }
 
-  // Also migrate users (`classId`, `className`, `taughtClassIds`)
+  // Also migrate users (`classId`, `className`, `taughtClassIds`) & remove duplicate legacy seed docs
   try {
     const usersSnap = await getDocs(collection(db, "users"));
+    const realAuthEmails = new Set<string>();
+    for (const d of usersSnap.docs) {
+      const data = d.data() as { email?: string };
+      const emailKey = (data.email || "").trim().toLowerCase();
+      if (emailKey && !/^(admin|std|ss|mock)-/i.test(d.id) && d.id.length >= 20) {
+        realAuthEmails.add(emailKey);
+      }
+    }
+
     for (const d of usersSnap.docs) {
       const data = d.data() as {
+        email?: string;
         classId?: string;
         className?: string;
         taughtClassIds?: string[];
       };
+      const emailKey = (data.email || "").trim().toLowerCase();
+      const isLegacyDoc = /^(admin|std|ss|mock)-/i.test(d.id) || d.id.length < 20;
+      if (isLegacyDoc && emailKey && realAuthEmails.has(emailKey)) {
+        await deleteDoc(doc(db, "users", d.id));
+        updatedCount++;
+        continue;
+      }
+
       const patch: Record<string, unknown> = {};
       if (data.classId === LEGACY_N3_ID || data.className?.includes("N3-Tối 246")) {
         patch.classId = NEW_N3_ID;

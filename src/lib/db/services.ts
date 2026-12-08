@@ -42,17 +42,59 @@ export async function getUserProfile(uid: string): Promise<UserProfileDoc | null
   return snap.exists() ? (snap.data() as UserProfileDoc) : null;
 }
 
+function isLegacySeedUid(uid: string): boolean {
+  return /^(admin|std|ss|mock)-/i.test(uid) || uid.length < 20;
+}
+
+/**
+ * Deduplicates user profiles sharing the same email address (e.g. when a legacy
+ * seed doc like `admin-01` coexists with a real Firebase Auth UID doc).
+ * Always prefers the real Firebase Auth UID document.
+ */
+function deduplicateUsers(list: UserProfileDoc[]): UserProfileDoc[] {
+  const byEmail = new Map<string, UserProfileDoc>();
+  const noEmail: UserProfileDoc[] = [];
+
+  for (const u of list) {
+    const emailKey = (u.email || "").trim().toLowerCase();
+    if (!emailKey) {
+      noEmail.push(u);
+      continue;
+    }
+    const existing = byEmail.get(emailKey);
+    if (!existing) {
+      byEmail.set(emailKey, u);
+      continue;
+    }
+    const existingLegacy = isLegacySeedUid(existing.uid);
+    const currLegacy = isLegacySeedUid(u.uid);
+    if (existingLegacy && !currLegacy) {
+      byEmail.set(emailKey, u);
+    }
+  }
+
+  return [...byEmail.values(), ...noEmail];
+}
+
 export async function getAllUsers(): Promise<UserProfileDoc[]> {
   const ref = collection(db, "users");
   const snap = await getDocs(query(ref, limit(500)));
-  return snap.docs.map((d) => d.data() as UserProfileDoc);
+  const raw = snap.docs.map((d) => ({
+    ...(d.data() as UserProfileDoc),
+    uid: (d.data() as UserProfileDoc).uid || d.id,
+  }));
+  return deduplicateUsers(raw);
 }
 
 export async function getUsersByClass(classId: string): Promise<UserProfileDoc[]> {
   const ref = collection(db, "users");
   const q = query(ref, where("classId", "==", classId), limit(200));
   const snap = await getDocs(q);
-  return snap.docs.map((d) => d.data() as UserProfileDoc);
+  const raw = snap.docs.map((d) => ({
+    ...(d.data() as UserProfileDoc),
+    uid: (d.data() as UserProfileDoc).uid || d.id,
+  }));
+  return deduplicateUsers(raw);
 }
 
 export async function updateUserClassByAdmin(

@@ -47,7 +47,7 @@ export function PortalAuthGuard({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (isLoadingAuth || !firebaseUser || role !== "admin") return;
     if (typeof window === "undefined") return;
-    const key = "shinme_migrated_n3_246_to_01";
+    const key = "shinme_migrated_n3_246_to_01_v2";
     if (window.localStorage.getItem(key)) return;
     window.localStorage.setItem(key, "1");
     migrateLegacyN3ClassData().catch((err) => {
