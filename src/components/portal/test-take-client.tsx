@@ -2900,64 +2900,56 @@ export function TestTakeClient({
               )}
 
               {/* ========================================================
-               * FORMAT 2: STAR (★) SENTENCE BUILDER INTERACTIVE SLOTS
+               * FORMAT 2: STAR (★) AUTHENTIC JLPT SENTENCE FRAME
                * ======================================================== */}
               {activeQuestion.type === "star" && (
-                <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-5">
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-900">
-                      <Star className="h-4 w-4 fill-amber-500 text-amber-600" />
-                      {tr(
-                        "Khung lắp ghép câu 4 vị trí (Nhấn vào các mảnh từ bên dưới để điền vào ô và chọn đáp án ở vị trí ★)",
-                        "4-slot sentence frame (Click word chips below to place in slots; token at ★ is your answer)",
-                        "4つの空欄の並び替え（下の語句をクリックして配置し、★に入る答えを選んでください）"
-                      )}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleResetStarSlots(activeQuestion)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-bold text-amber-900 hover:bg-amber-100"
-                    >
-                      <RotateCcw className="h-3 w-3" />
-                      {tr("Xóa xếp lại", "Reset slots", "リセット")}
-                    </button>
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-5">
+                  <div className="mb-3 flex items-center gap-1.5 text-xs font-extrabold text-amber-900">
+                    <Star className="h-4 w-4 fill-amber-500 text-amber-600" />
+                    {tr(
+                      "Chọn 1 đáp án đúng nhất điền vào vị trí dấu sao ★ (chuẩn đề JLPT)",
+                      "Choose the single best answer for the ★ position (JLPT standard)",
+                      "★ に入る最もよいものを1つ選んでください（JLPT形式）"
+                    )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-amber-200/80 bg-white p-4 font-jp text-base text-slate-900">
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200/80 bg-white p-4 font-jp text-base leading-loose text-slate-900">
                     <span className="font-bold">
                       <FuriganaText text={activeQuestion.starPrefix || ""} />
                     </span>
 
                     {[0, 1, 2, 3].map((slotIdx) => {
                       const isStar = (activeQuestion.starSlotIndex ?? 2) === slotIdx;
-                      const currentSlots =
-                        starSlots[activeQuestion.id] ?? [null, null, null, null];
-                      const filledOptIdx = currentSlots[slotIdx];
-                      const filledText =
-                        filledOptIdx !== null && filledOptIdx !== undefined
-                          ? activeQuestion.options[filledOptIdx]
+                      const selectedOptIdx = answers[activeQuestion.id];
+                      const selectedStarText =
+                        isStar && selectedOptIdx !== undefined
+                          ? activeQuestion.options[selectedOptIdx]
                           : null;
 
-                      return (
-                        <div
-                          key={slotIdx}
-                          className={`inline-flex min-h-11 min-w-[5.5rem] items-center justify-center gap-1.5 rounded-xl border-2 px-3 py-1.5 text-sm font-bold transition sm:min-w-28 sm:px-3.5 ${
-                            isStar
-                              ? "border-amber-500 bg-amber-100/90 text-amber-950 shadow-2xs"
-                              : "border-dashed border-slate-300 bg-slate-50 text-slate-700"
-                          }`}
-                        >
-                          {isStar && (
+                      if (isStar) {
+                        return (
+                          <span
+                            key={slotIdx}
+                            className="inline-flex min-h-10 min-w-[5.5rem] items-center justify-center gap-1.5 rounded-xl border-2 border-amber-500 bg-amber-100/90 px-3 py-1 text-sm font-extrabold text-amber-950 shadow-2xs"
+                          >
                             <Star className="h-4 w-4 shrink-0 fill-amber-500 text-amber-600" />
-                          )}
-                          {filledText ? (
-                            <FuriganaText text={filledText} />
-                          ) : (
-                            <span className="font-sans text-xs font-semibold text-slate-400">
-                              {isStar ? tr("Vị trí ★", "Slot ★", "★の位置") : tr(`Ô trống ${slotIdx + 1}`, `Slot ${slotIdx + 1}`, `空欄 ${slotIdx + 1}`)}
-                            </span>
-                          )}
-                        </div>
+                            {selectedStarText ? (
+                              <FuriganaText text={selectedStarText} />
+                            ) : (
+                              <span>★</span>
+                            )}
+                          </span>
+                        );
+                      }
+
+                      return (
+                        <span
+                          key={slotIdx}
+                          className="inline-flex min-w-16 items-end justify-center border-b-2 border-slate-500 px-2 pb-0.5 text-sm font-bold text-transparent select-none"
+                          aria-hidden="true"
+                        >
+                          ＿＿＿
+                        </span>
                       );
                     })}
 
@@ -2968,7 +2960,7 @@ export function TestTakeClient({
                 </div>
               )}
 
-              {/* 4 OPTIONS (A, B, C, D) */}
+              {/* 4 OPTIONS (1, 2, 3, 4) */}
               <div className="grid gap-3 sm:grid-cols-2">
                 {activeQuestion.options.map((opt, optIdx) => {
                   const isSelected = answers[activeQuestion.id] === optIdx;
@@ -2976,9 +2968,6 @@ export function TestTakeClient({
                   const isCorrectOpt = isSectionGraded && activeQuestion.correctIndex === optIdx;
                   const isWrongSelected =
                     isSectionGraded && isSelected && activeQuestion.correctIndex !== optIdx;
-                  const currentSlots =
-                    starSlots[activeQuestion.id] ?? [null, null, null, null];
-                  const slotOrder = currentSlots.indexOf(optIdx);
 
                   let cardCls =
                     "border-slate-200 bg-white text-slate-800 hover:border-[#135E36]/40 hover:bg-slate-50/60";
@@ -2998,13 +2987,7 @@ export function TestTakeClient({
                     <button
                       key={optIdx}
                       type="button"
-                      onClick={() => {
-                        if (activeQuestion.type === "star") {
-                          handleStarWordClick(activeQuestion, optIdx);
-                        } else {
-                          handleSelectOption(activeQuestion.id, optIdx);
-                        }
-                      }}
+                      onClick={() => handleSelectOption(activeQuestion.id, optIdx)}
                       className={`flex items-center justify-between gap-3 rounded-2xl border p-4 text-left font-jp text-base transition ${cardCls}`}
                     >
                       <div className="flex items-center gap-3">
@@ -3019,14 +3002,6 @@ export function TestTakeClient({
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        {activeQuestion.type === "star" && slotOrder !== -1 && (
-                          <span className="rounded-lg bg-amber-100 px-2 py-0.5 font-sans text-xs font-bold text-amber-900">
-                            {tr(`Ô ${slotOrder + 1}`, `Slot ${slotOrder + 1}`, `枠 ${slotOrder + 1}`)}
-                            {(activeQuestion.starSlotIndex ?? 2) === slotOrder
-                              ? " (★)"
-                              : ""}
-                          </span>
-                        )}
                         {isCorrectOpt && (
                           <CheckCircle2 className="h-5 w-5 shrink-0 text-[#135E36]" />
                         )}
