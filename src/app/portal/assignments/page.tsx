@@ -1132,6 +1132,8 @@ export default function AssignmentsPage() {
       {submittingItem && (
         <Dialog open={true} onOpenChange={(open) => !open && setSubmittingItem(null)}>
           <DialogContent
+            onPointerDownOutside={(e) => e.preventDefault()}
+            onInteractOutside={(e) => e.preventDefault()}
             className={
               submittingItem.questions && submittingItem.questions.length > 0
                 ? "max-w-3xl max-h-[90vh] overflow-y-auto"
@@ -1452,7 +1454,11 @@ export default function AssignmentsPage() {
       {/* Sensei Grading Dialog */}
       {gradingItem && (
         <Dialog open={true} onOpenChange={(open) => !open && setGradingItem(null)}>
-          <DialogContent className="max-w-2xl">
+          <DialogContent
+            onPointerDownOutside={(e) => e.preventDefault()}
+            onInteractOutside={(e) => e.preventDefault()}
+            className="max-w-2xl"
+          >
             <div className="p-6 sm:p-8 space-y-5">
               <div>
                 <DialogTitle className="text-xl font-black text-shinme-ink flex items-center gap-2">
@@ -1769,7 +1775,11 @@ export default function AssignmentsPage() {
       {/* Create / Edit Assignment Dialog */}
       {isCreateOpen && (
         <Dialog open={true} onOpenChange={(open) => !open && setIsCreateOpen(false)}>
-          <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+          <DialogContent
+            onPointerDownOutside={(e) => e.preventDefault()}
+            onInteractOutside={(e) => e.preventDefault()}
+            className="max-w-3xl max-h-[90vh] overflow-y-auto"
+          >
             <div className="p-6 sm:p-8 space-y-4">
               <div>
                 <DialogTitle className="text-xl font-black text-shinme-ink flex items-center gap-2">
