@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { GoogleGenAI, Type } from "@google/genai";
 import { getAdminAuth, getAdminDb, isFirebaseAdminConfigured } from "@/lib/firebase-admin";
+import { resolveActiveGeminiModels } from "@/lib/gemini-models";
 import { normalizeUnderlinedFurigana } from "@/lib/furigana";
 import { formatBaremForPrompt, resolveQuestionPoints } from "@/lib/jlpt-barem";
 import type { ExamSectionId, MondaiType, TestQuestion } from "@/lib/test-center-store";
@@ -9,81 +10,6 @@ export const runtime = "nodejs";
 export const maxDuration = 300;
 
 const MAX_PDF_BYTES = 15 * 1024 * 1024;
-
-// Cache discovered active models for 10 minutes per serverless instance
-let cachedModels: { names: string[]; fetchedAt: number } | null = null;
-const MODEL_CACHE_TTL_MS = 10 * 60 * 1000;
-
-async function resolveActiveModels(ai: GoogleGenAI): Promise<string[]> {
-  const customPrimary = process.env.GEMINI_MODEL?.trim();
-  const now = Date.now();
-
-  if (cachedModels && now - cachedModels.fetchedAt < MODEL_CACHE_TTL_MS) {
-    return customPrimary
-      ? Array.from(new Set([customPrimary, ...cachedModels.names]))
-      : cachedModels.names;
-  }
-
-  const discovered: string[] = [];
-  try {
-    const pager = await ai.models.list();
-    for await (const m of pager) {
-      const rawName = (m.name || "").replace(/^models\//, "");
-      if (!rawName.startsWith("gemini-")) continue;
-      // Skip non-text/non-PDF specialized models (embeddings, image generation, video, tts, live, etc.)
-      if (/(embed|image|veo|tts|audio|live|aqa|bisociat|robotics|computer-use|learnlm)/i.test(rawName)) {
-        continue;
-      }
-      // Skip deprecated 1.x / 2.0 / 2.5 flash models that return 404 for new users
-      if (/^gemini-(1\.|2\.0|2\.5-flash)/i.test(rawName)) {
-        continue;
-      }
-      const actions = (m as { supportedActions?: string[] }).supportedActions;
-      if (Array.isArray(actions) && actions.length > 0 && !actions.includes("generateContent")) {
-        continue;
-      }
-      discovered.push(rawName);
-    }
-  } catch (err) {
-    console.warn("[api/tests/import-pdf] ListModels failed, using defaults:", err);
-  }
-
-  // Sort preferred models first: flash-lite -> flash -> pro (newest versions first)
-  const scoreModel = (name: string): number => {
-    let score = 0;
-    if (name.includes("flash-lite")) score += 30;
-    else if (name.includes("flash")) score += 25;
-    else if (name.includes("pro")) score += 15;
-    if (name.includes("3.8")) score += 10;
-    else if (name.includes("3.5")) score += 9;
-    else if (name.includes("3.0") || name.includes("3-")) score += 8;
-    else if (name.includes("2.5")) score += 5;
-    if (name.includes("exp") || name.includes("preview")) score -= 3;
-    return score;
-  };
-
-  // Pick a balanced mix of top Flash models AND top Pro models so if the Flash pool hits 503,
-  // we immediately fall back to the separate Pro GPU pool (usually much less congested on Tier 1 Paid).
-  const flashModels = discovered.filter((n) => n.includes("flash")).sort((a, b) => scoreModel(b) - scoreModel(a));
-  const proModels = discovered.filter((n) => n.includes("pro")).sort((a, b) => scoreModel(b) - scoreModel(a));
-  const mixedTop = [...flashModels.slice(0, 3), ...proModels.slice(0, 3)];
-
-  const fallbackDefaults = [
-    "gemini-3.5-flash-lite",
-    "gemini-3.8-flash",
-    "gemini-2.5-pro",
-  ];
-
-  const finalList = Array.from(
-    new Set([
-      ...(customPrimary ? [customPrimary] : []),
-      ...(mixedTop.length > 0 ? mixedTop : fallbackDefaults),
-    ])
-  );
-
-  cachedModels = { names: finalList, fetchedAt: now };
-  return finalList;
-}
 
 const RESPONSE_SCHEMA = {
   type: Type.OBJECT,
@@ -221,7 +147,7 @@ export async function POST(request: Request) {
 
     // 3. Dynamically discover active Gemini models for this API key
     const ai = new GoogleGenAI({ apiKey });
-    const modelCandidates = await resolveActiveModels(ai);
+    const modelCandidates = await resolveActiveGeminiModels(ai);
 
     const baremTableText = formatBaremForPrompt(levelHint);
 

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { GoogleGenAI, Type } from "@google/genai";
 import { getAdminAuth, getAdminDb, isFirebaseAdminConfigured } from "@/lib/firebase-admin";
+import { resolveActiveGeminiModels } from "@/lib/gemini-models";
 import type { ChoukaiAudioMarker, ChoukaiScriptCue } from "@/lib/test-center-store";
 
 export const runtime = "nodejs";
@@ -222,14 +223,11 @@ export async function POST(request: Request) {
       .filter(Boolean)
       .join("\n");
 
-    const modelCandidates = [
-      process.env.GEMINI_MODEL?.trim(),
-      "gemini-2.5-flash",
-      "gemini-2.0-flash",
-    ].filter((m): m is string => Boolean(m));
+    const modelCandidates = await resolveActiveGeminiModels(ai);
 
     let rawText = "";
     let lastError = "";
+    let usedModel = "";
     for (const modelName of modelCandidates) {
       try {
         const response = await ai.models.generateContent({
@@ -250,7 +248,10 @@ export async function POST(request: Request) {
           },
         });
         rawText = response.text || "";
-        if (rawText) break;
+        if (rawText) {
+          usedModel = modelName;
+          break;
+        }
       } catch (err) {
         lastError = err instanceof Error ? err.message : String(err);
       }
@@ -323,6 +324,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       markers,
       transcript,
+      model: usedModel,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unexpected error analyzing Choukai audio";
