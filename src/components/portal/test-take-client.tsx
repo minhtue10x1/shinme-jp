@@ -2901,15 +2901,34 @@ export function TestTakeClient({
 
               {/* ========================================================
                * FORMAT 2: STAR (★) AUTHENTIC JLPT SENTENCE FRAME
+               * (In Sensei Live Teaching Mode: supports Drag & Drop onto 4 slots to explain order)
                * ======================================================== */}
               {activeQuestion.type === "star" && (
                 <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-5">
-                  <div className="mb-3 flex items-center gap-1.5 text-xs font-extrabold text-amber-900">
-                    <Star className="h-4 w-4 fill-amber-500 text-amber-600" />
-                    {tr(
-                      "Chọn 1 đáp án đúng nhất điền vào vị trí dấu sao ★ (chuẩn đề JLPT)",
-                      "Choose the single best answer for the ★ position (JLPT standard)",
-                      "★ に入る最もよいものを1つ選んでください（JLPT形式）"
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-900">
+                      <Star className="h-4 w-4 fill-amber-500 text-amber-600" />
+                      {isLiveTeachingMode
+                        ? tr(
+                            "Chế độ Chữa bài: Kéo thả 4 đáp án bên dưới lên các ô để minh họa thứ tự câu (bấm trực tiếp để chọn đáp án ★)",
+                            "Live Teaching: Drag & drop options below into slots to explain order (click directly to select ★)",
+                            "解説モード：下の選択肢を空欄へドラッグ＆ドロップして語順を説明できます（クリックで★選択）"
+                          )
+                        : tr(
+                            "Chọn 1 đáp án đúng nhất điền vào vị trí dấu sao ★ (chuẩn đề JLPT)",
+                            "Choose the single best answer for the ★ position (JLPT standard)",
+                            "★ に入る最もよいものを1つ選んでください（JLPT形式）"
+                          )}
+                    </span>
+                    {isLiveTeachingMode && (
+                      <button
+                        type="button"
+                        onClick={() => handleResetStarSlots(activeQuestion)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-bold text-amber-900 hover:bg-amber-100"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        {tr("Xóa xếp câu", "Reset slots", "並べ替えをリセット")}
+                      </button>
                     )}
                   </div>
 
@@ -2920,11 +2939,72 @@ export function TestTakeClient({
 
                     {[0, 1, 2, 3].map((slotIdx) => {
                       const isStar = (activeQuestion.starSlotIndex ?? 2) === slotIdx;
+                      const currentSlots =
+                        starSlots[activeQuestion.id] ?? [null, null, null, null];
+                      const droppedOptIdx = isLiveTeachingMode ? currentSlots[slotIdx] : null;
                       const selectedOptIdx = answers[activeQuestion.id];
-                      const selectedStarText =
-                        isStar && selectedOptIdx !== undefined
-                          ? activeQuestion.options[selectedOptIdx]
-                          : null;
+                      const displayOptIdx =
+                        droppedOptIdx !== null && droppedOptIdx !== undefined
+                          ? droppedOptIdx
+                          : isStar && selectedOptIdx !== undefined
+                            ? selectedOptIdx
+                            : null;
+                      const displayText =
+                        displayOptIdx !== null ? activeQuestion.options[displayOptIdx] : null;
+
+                      if (isLiveTeachingMode) {
+                        return (
+                          <div
+                            key={slotIdx}
+                            onDragOver={(e) => e.preventDefault()}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              const raw = e.dataTransfer.getData("text/plain");
+                              const optIdx = Number(raw);
+                              if (!Number.isInteger(optIdx) || optIdx < 0 || optIdx > 3) return;
+                              setStarSlots((prev) => {
+                                const cur = [...(prev[activeQuestion.id] ?? [null, null, null, null])];
+                                const oldPos = cur.indexOf(optIdx);
+                                if (oldPos !== -1) cur[oldPos] = null;
+                                cur[slotIdx] = optIdx;
+                                return { ...prev, [activeQuestion.id]: cur };
+                              });
+                            }}
+                            onClick={() => {
+                              if (droppedOptIdx !== null && droppedOptIdx !== undefined) {
+                                setStarSlots((prev) => {
+                                  const cur = [...(prev[activeQuestion.id] ?? [null, null, null, null])];
+                                  cur[slotIdx] = null;
+                                  return { ...prev, [activeQuestion.id]: cur };
+                                });
+                              }
+                            }}
+                            title={
+                              droppedOptIdx !== null && droppedOptIdx !== undefined
+                                ? tr("Bấm để gỡ khỏi ô này", "Click to clear slot", "クリックで解除")
+                                : tr("Kéo đáp án thả vào ô này", "Drop an option here", "選択肢をここにドロップ")
+                            }
+                            className={`inline-flex min-h-10 min-w-[5.5rem] cursor-pointer items-center justify-center gap-1.5 rounded-xl border-2 px-3 py-1 text-sm font-bold transition ${
+                              isStar
+                                ? "border-amber-500 bg-amber-100/90 text-amber-950 shadow-2xs"
+                                : displayText
+                                  ? "border-emerald-400 bg-emerald-50 text-[#135E36]"
+                                  : "border-dashed border-slate-300 bg-slate-50 text-slate-400"
+                            }`}
+                          >
+                            {isStar && (
+                              <Star className="h-4 w-4 shrink-0 fill-amber-500 text-amber-600" />
+                            )}
+                            {displayText ? (
+                              <FuriganaText text={displayText} />
+                            ) : (
+                              <span className="font-sans text-xs font-semibold">
+                                {isStar ? "★" : `＿＿＿`}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      }
 
                       if (isStar) {
                         return (
@@ -2933,8 +3013,8 @@ export function TestTakeClient({
                             className="inline-flex min-h-10 min-w-[5.5rem] items-center justify-center gap-1.5 rounded-xl border-2 border-amber-500 bg-amber-100/90 px-3 py-1 text-sm font-extrabold text-amber-950 shadow-2xs"
                           >
                             <Star className="h-4 w-4 shrink-0 fill-amber-500 text-amber-600" />
-                            {selectedStarText ? (
-                              <FuriganaText text={selectedStarText} />
+                            {displayText ? (
+                              <FuriganaText text={displayText} />
                             ) : (
                               <span>★</span>
                             )}
@@ -2987,8 +3067,17 @@ export function TestTakeClient({
                     <button
                       key={optIdx}
                       type="button"
+                      draggable={isLiveTeachingMode && activeQuestion.type === "star"}
+                      onDragStart={(e) => {
+                        if (isLiveTeachingMode && activeQuestion.type === "star") {
+                          e.dataTransfer.setData("text/plain", String(optIdx));
+                          e.dataTransfer.effectAllowed = "move";
+                        }
+                      }}
                       onClick={() => handleSelectOption(activeQuestion.id, optIdx)}
-                      className={`flex items-center justify-between gap-3 rounded-2xl border p-4 text-left font-jp text-base transition ${cardCls}`}
+                      className={`flex items-center justify-between gap-3 rounded-2xl border p-4 text-left font-jp text-base transition ${
+                        isLiveTeachingMode && activeQuestion.type === "star" ? "cursor-grab active:cursor-grabbing" : ""
+                      } ${cardCls}`}
                     >
                       <div className="flex items-center gap-3">
                         <span
