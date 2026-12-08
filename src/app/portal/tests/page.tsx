@@ -480,23 +480,23 @@ export default function TestsHubPage() {
                         )}
 
                         <div className="flex flex-wrap gap-2 sm:justify-end">
-                          {bestAttempt && (
-                            <Button asChild variant="outline" size="md">
+                          {bestAttempt && !isResumable ? (
+                            <Button asChild size="md">
                               <Link href={`/portal/tests/${test.id}/take?mode=review`}>
                                 {tr("Xem lại bài làm", "Review Attempt", "解答を確認")}
+                                <ArrowRight />
+                              </Link>
+                            </Button>
+                          ) : (
+                            <Button asChild size="md">
+                              <Link href={`/portal/tests/${test.id}/take`}>
+                                {isResumable
+                                  ? tr("Tiếp tục làm bài (Resume)", "Resume Exam", "試験を再開する (Resume)")
+                                  : tr("Vào phòng thi ngay", "Enter Exam Room", "試験室へ入る")}
+                                <ArrowRight />
                               </Link>
                             </Button>
                           )}
-                          <Button asChild size="md">
-                            <Link href={`/portal/tests/${test.id}/take`}>
-                              {isResumable
-                                ? tr("Tiếp tục làm bài (Resume)", "Resume Exam", "試験を再開する (Resume)")
-                                : bestAttempt
-                                  ? tr("Làm lại đề thi", "Retake Exam", "再受験する")
-                                  : tr("Vào phòng thi ngay", "Enter Exam Room", "試験室へ入る")}
-                              <ArrowRight />
-                            </Link>
-                          </Button>
                         </div>
                       </>
                     ) : (

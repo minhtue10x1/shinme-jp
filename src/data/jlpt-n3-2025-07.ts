@@ -1440,7 +1440,7 @@ export const JLPT_N3_2025_07_TEST: JLPTTest = {
     choukai: 40,
   },
   deadline: "2026-12-31T23:59",
-  maxAttempts: 0,
+  maxAttempts: 1,
   passScore: 95,
   totalPoints: 180,
   shuffleQuestions: false,

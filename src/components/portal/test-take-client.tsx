@@ -1512,37 +1512,11 @@ export function TestTakeClient({
               )}
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSubmittedResult(null);
-                    setSectionResults({});
-                    setJlptScores(null);
-                    setCompletedSections({});
-                    setStartedSections({});
-                    setStartNewAttemptFlag(true);
-                    setAnswers({});
-                    setFlagged({});
-                    setAudioPlays({});
-                    setStarSlots({});
-                    setRemainingSeconds(test.durationMinutes * 60);
-                    setSectionRemainingSeconds(initialSectionSeconds);
-                    setChoukaiAudioStarted(false);
-                    setChoukaiAudioPlaying(false);
-                    setChoukaiAudioCurrentSec(0);
-                    setActiveIndex(0);
-                  }}
+                <Link
+                  href={`/portal/gradebook?testId=${test.id}`}
                   className="inline-flex items-center gap-2 rounded-xl bg-[#135E36] px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#0f4a2a]"
                 >
-                  <RotateCcw className="h-4 w-4 text-[#6CC24A]" />
-                  {tr("Làm lượt thi mới", "Start New Attempt", "新しく受験する")}
-                </button>
-
-                <Link
-                  href="/portal/gradebook"
-                  className="inline-flex items-center gap-2 rounded-xl border border-[#135E36]/20 bg-[#FAF8F2] px-4 py-2.5 text-xs font-bold text-[#135E36] hover:bg-emerald-50"
-                >
-                  <BarChart3 className="h-4 w-4" />
+                  <BarChart3 className="h-4 w-4 text-[#6CC24A]" />
                   {tr("Xem Bảng điểm lớp & Phân tích câu sai", "View Gradebook & Error Analysis", "成績表・誤答分析を見る")}
                 </Link>
 
