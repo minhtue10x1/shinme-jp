@@ -2631,7 +2631,19 @@ export function TestTakeClient({
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
                   <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#135E36]">
                     <FileText className="h-4 w-4" />
-                    {tr("Văn bản Đọc hiểu chung (Dokkai)", "Shared Reading Passage (Dokkai)", "共通読解本文 (読解)")}
+                    {/(文章の文法|cloze|đục lỗ)/i.test(
+                      `${activeQuestion.mondaiLabel || ""} ${activeQuestion.grammarPoint || ""}`
+                    )
+                      ? tr(
+                          "Đoạn văn Ngữ pháp đục lỗ (文章の文法)",
+                          "Cloze Grammar Passage (文章の文法)",
+                          "文章の文法（空欄補充）"
+                        )
+                      : tr(
+                          "Văn bản Đọc hiểu chung (Dokkai)",
+                          "Shared Reading Passage (Dokkai)",
+                          "共通読解本文 (読解)"
+                        )}
                   </span>
                   <span className="rounded-full bg-white px-2.5 py-0.5 font-mono text-xs font-bold text-[#135E36]">
                     {dokkaiGroupQuestions.length > 1
