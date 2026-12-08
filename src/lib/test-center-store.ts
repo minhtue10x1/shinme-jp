@@ -174,6 +174,8 @@ export type TestQuestion = {
   /* --- Fields for `choukai` (Nghe hiểu Audio Question) --- */
   audioTitle?: string;
   audioDurationSec?: number;
+  /** Optional parent audio block ID for Listening Assignments (multiple questions per audio file) */
+  audioBlockId?: string;
   /** 0 = Không giới hạn, 1 = 1 lần, 2 = 2 lần */
   audioPlayLimit?: AudioPlayLimit;
   /** Dialogue script revealed only in post-submission review */

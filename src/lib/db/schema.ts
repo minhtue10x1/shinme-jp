@@ -205,6 +205,14 @@ export type AssignmentSubmissionInfo = {
   status: "todo" | "submitted" | "graded";
 };
 
+export type AssignmentAudioBlock = {
+  id: string;
+  title: string;
+  audioUrl: string;
+  audioPath?: string;
+  audioName?: string;
+};
+
 export type AssignmentDoc = {
   id: string;
   code: string;
@@ -213,11 +221,13 @@ export type AssignmentDoc = {
   classId: string; // or "ALL"
   className: string;
   level: "N5" | "N4" | "N3" | "N2" | "N1" | "KAIWA";
-  type: "Kanji" | "Ngữ pháp" | "Đọc hiểu" | "Kaiwa" | "Tổng hợp";
+  type: "Kanji" | "Ngữ pháp" | "Đọc hiểu" | "Nghe hiểu" | "Kaiwa" | "Tổng hợp";
   dueDate: string;
   questionsCount: number;
   maxScore: number;
   description?: string;
+  /** Optional audio blocks for Listening Mondai (1 or many audio files, each with 1+ linked questions) */
+  audioBlocks?: AssignmentAudioBlock[];
   /** Optional multiple-choice quiz questions (1 pt each, imported from PDF or authored manually) */
   questions?: TestQuestion[];
   createdBy: string;

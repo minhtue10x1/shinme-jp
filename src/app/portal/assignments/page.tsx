@@ -12,6 +12,7 @@ import {
   FileUp,
   Filter,
   GraduationCap,
+  Headphones,
   ListTodo,
   Loader2,
   MessageSquare,
@@ -21,8 +22,11 @@ import {
   Search,
   Send,
   Trash2,
+  Upload,
   UserCheck,
   Users,
+  Volume2,
+  X,
   XCircle,
   ClipboardList,
 } from "lucide-react";
@@ -47,10 +51,12 @@ import {
   deleteAssignment,
   submitAssignmentAnswer,
   gradeAssignmentSubmission,
+  uploadExamChoukaiAudio,
   getClasses,
   getAllUsers,
 } from "@/lib/db/services";
 import type {
+  AssignmentAudioBlock,
   AssignmentDoc,
   AssignmentSubmissionInfo,
   ClassDoc,
@@ -91,6 +97,7 @@ export default function AssignmentsPage() {
   const assignmentTypeLabel = (type: string) => {
     if (type === "Ngữ pháp") return tr("Ngữ pháp", "Grammar", "文法");
     if (type === "Đọc hiểu") return tr("Đọc hiểu", "Reading", "読解");
+    if (type === "Nghe hiểu") return tr("Nghe hiểu", "Listening", "聴解");
     if (type === "Kaiwa") return tr("Kaiwa", "Conversation", "会話");
     if (type === "Tổng hợp") return tr("Tổng hợp", "Comprehensive", "総合");
     return type;
@@ -141,12 +148,125 @@ export default function AssignmentsPage() {
   const [formTitleJa, setFormTitleJa] = useState("");
   const [formClassId, setFormClassId] = useState("cls-n3-246");
   const [formLevel, setFormLevel] = useState<"N5" | "N4" | "N3" | "N2" | "N1" | "KAIWA">("N3");
-  const [formType, setFormType] = useState<"Kanji" | "Ngữ pháp" | "Đọc hiểu" | "Kaiwa" | "Tổng hợp">("Ngữ pháp");
+  const [formType, setFormType] = useState<"Kanji" | "Ngữ pháp" | "Đọc hiểu" | "Nghe hiểu" | "Kaiwa" | "Tổng hợp">("Ngữ pháp");
   const [formDueDate, setFormDueDate] = useState("2026-11-30");
   const [formQuestionsCount, setFormQuestionsCount] = useState<number>(5);
   const [formMaxScore, setFormMaxScore] = useState<number>(10);
   const [formDescription, setFormDescription] = useState("");
+  const [formAudioBlocks, setFormAudioBlocks] = useState<AssignmentAudioBlock[]>([]);
+  const [uploadingAudioBlockId, setUploadingAudioBlockId] = useState<string | null>(null);
+  const [audioBlockUploadPct, setAudioBlockUploadPct] = useState(0);
   const [formQuestions, setFormQuestions] = useState<TestQuestion[]>([]);
+
+  const handleAddAudioBlock = () => {
+    const blockId = `ab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+    const blockNum = formAudioBlocks.length + 1;
+    const newBlock: AssignmentAudioBlock = {
+      id: blockId,
+      title: tr(`File nghe ${blockNum}`, `Audio Track ${blockNum}`, `音声ファイル ${blockNum}`),
+      audioUrl: "",
+    };
+    const starterQ: TestQuestion = {
+      id: `aq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      type: "choukai",
+      section: "choukai",
+      audioBlockId: blockId,
+      mondaiLabel: "",
+      grammarPoint: "",
+      points: 1,
+      prompt: tr(`Nghe đoạn băng và chọn đáp án đúng (Câu 1)`, `Listen and choose the best answer (Q1)`, `音声を聞いて最もよいものを選んでください（1番）`),
+      options: ["1", "2", "3", "4"],
+      correctIndex: -1,
+      explanation: "",
+    };
+    setFormAudioBlocks((prev) => [...prev, newBlock]);
+    const nextQs = [...formQuestions, starterQ];
+    setFormQuestions(nextQs);
+    setFormQuestionsCount(nextQs.length);
+    setFormMaxScore(nextQs.length);
+  };
+
+  const handleAddQuestionToAudioBlock = (blockId: string) => {
+    const existingInBlock = formQuestions.filter((q) => q.audioBlockId === blockId).length;
+    const newQ: TestQuestion = {
+      id: `aq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      type: "choukai",
+      section: "choukai",
+      audioBlockId: blockId,
+      mondaiLabel: "",
+      grammarPoint: "",
+      points: 1,
+      prompt: tr(
+        `Nghe đoạn băng và chọn đáp án đúng (Câu ${existingInBlock + 1})`,
+        `Listen and choose the best answer (Q${existingInBlock + 1})`,
+        `音声を聞いて最もよいものを選んでください（${existingInBlock + 1}番）`
+      ),
+      options: ["1", "2", "3", "4"],
+      correctIndex: -1,
+      explanation: "",
+    };
+    const nextQs = [...formQuestions, newQ];
+    setFormQuestions(nextQs);
+    setFormQuestionsCount(nextQs.length);
+    setFormMaxScore(nextQs.length);
+  };
+
+  const handleDeleteAudioBlock = (blockId: string) => {
+    setFormAudioBlocks((prev) => prev.filter((b) => b.id !== blockId));
+    const nextQs = formQuestions.filter((q) => q.audioBlockId !== blockId);
+    setFormQuestions(nextQs);
+    setFormQuestionsCount(nextQs.length || 5);
+    setFormMaxScore(nextQs.length || 10);
+  };
+
+  const handleUploadBlockAudio = async (blockId: string, file: File) => {
+    if (file.size > 100 * 1024 * 1024) {
+      toast.error(
+        tr(
+          "File nghe vượt quá 100MB. Vui lòng nén nhẹ lại (MP3 128kbps).",
+          "Audio file exceeds 100MB limit.",
+          "音声ファイルが100MBを超えています。"
+        )
+      );
+      return;
+    }
+    try {
+      setUploadingAudioBlockId(blockId);
+      setAudioBlockUploadPct(5);
+      const uploaded = await uploadExamChoukaiAudio(file, (pct) => setAudioBlockUploadPct(pct));
+      setFormAudioBlocks((prev) =>
+        prev.map((b) =>
+          b.id === blockId
+            ? {
+                ...b,
+                audioUrl: uploaded.url,
+                audioPath: uploaded.path,
+                audioName: uploaded.name,
+              }
+            : b
+        )
+      );
+      toast.success(
+        tr(
+          `Đã tải lên file nghe "${uploaded.name}" (${uploaded.sizeFormatted})!`,
+          `Uploaded "${uploaded.name}" (${uploaded.sizeFormatted})!`,
+          `音声「${uploaded.name}」をアップロードしました！`
+        )
+      );
+    } catch (err) {
+      console.error("Upload assignment audio block error:", err);
+      toast.error(
+        tr(
+          "Không thể tải lên file nghe. Vui lòng thử lại hoặc dán link audio trực tiếp.",
+          "Failed to upload audio. Please retry or paste a direct audio URL.",
+          "音声をアップロードできませんでした。"
+        )
+      );
+    } finally {
+      setUploadingAudioBlockId(null);
+      setAudioBlockUploadPct(0);
+    }
+  };
 
   const unansweredQuizCount = formQuestions.filter(
     (q) => q.correctIndex < 0 || q.correctIndex > 3
@@ -255,6 +375,7 @@ export default function AssignmentsPage() {
     setFormTitle("");
     setFormTitleJa("");
     setFormDescription("");
+    setFormAudioBlocks([]);
     setFormQuestions([]);
     setFormQuestionsCount(5);
     setFormMaxScore(10);
@@ -275,6 +396,7 @@ export default function AssignmentsPage() {
     setFormQuestionsCount(item.questionsCount || 5);
     setFormMaxScore(item.maxScore || 10);
     setFormDescription(item.description || "");
+    setFormAudioBlocks(item.audioBlocks || []);
 
     if (item.questions && item.questions.length > 0) {
       try {
@@ -617,12 +739,22 @@ export default function AssignmentsPage() {
         : (selectedClass?.code || selectedClass?.name || tr("Lớp học", "Class", "クラス"));
     const code = formCode.trim() || `ASG-${Date.now().toString().slice(-4)}`;
 
+    const cleanAudioBlocks: AssignmentAudioBlock[] = formAudioBlocks
+      .filter((b) => b.audioUrl.trim().length > 0 || formQuestions.some((q) => q.audioBlockId === b.id))
+      .map((b, i) => ({
+        id: b.id,
+        title: b.title.trim() || `File nghe ${i + 1}`,
+        audioUrl: b.audioUrl.trim(),
+        ...(b.audioPath ? { audioPath: b.audioPath } : {}),
+        ...(b.audioName ? { audioName: b.audioName } : {}),
+      }));
+
     const isQuiz = formQuestions.length > 0;
     const newDoc: AssignmentDoc = {
       id: draftAsgIdRef.current,
       code,
       title: formTitle.trim(),
-      titleJa: formTitleJa.trim() || undefined,
+      ...(formTitleJa.trim() ? { titleJa: formTitleJa.trim() } : {}),
       classId: formClassId,
       className,
       level: formLevel,
@@ -630,7 +762,8 @@ export default function AssignmentsPage() {
       dueDate: formDueDate,
       questionsCount: isQuiz ? formQuestions.length : Number(formQuestionsCount) || 5,
       maxScore: isQuiz ? formQuestions.length : Number(formMaxScore) || 10,
-      description: formDescription.trim() || undefined,
+      ...(formDescription.trim() ? { description: formDescription.trim() } : {}),
+      ...(cleanAudioBlocks.length > 0 ? { audioBlocks: cleanAudioBlocks } : {}),
       ...(isQuiz
         ? {
             questions: formQuestions.map((q) => ({
@@ -666,6 +799,7 @@ export default function AssignmentsPage() {
       // Reset form & rotate draft ID for next assignment
       setEditingAssignmentId(null);
       draftAsgIdRef.current = `asg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      setFormAudioBlocks([]);
       setFormQuestions([]);
       setFormTitle("");
       setFormTitleJa("");
@@ -732,6 +866,7 @@ export default function AssignmentsPage() {
             { id: "Kanji", vi: "Kanji", en: "Kanji", ja: "漢字" },
             { id: "Ngữ pháp", vi: "Ngữ pháp", en: "Grammar", ja: "文法" },
             { id: "Đọc hiểu", vi: "Đọc hiểu", en: "Reading", ja: "読解" },
+            { id: "Nghe hiểu", vi: "Nghe hiểu", en: "Listening", ja: "聴解" },
             { id: "Kaiwa", vi: "Kaiwa", en: "Conversation", ja: "会話" },
             { id: "Tổng hợp", vi: "Tổng hợp", en: "Comprehensive", ja: "総合" },
           ].map((typeItem) => (
@@ -836,6 +971,12 @@ export default function AssignmentsPage() {
                       </span>
                       <Badge tone="neutral">{item.level}</Badge>
                       <Badge tone="leaf">{assignmentTypeLabel(item.type)}</Badge>
+                      {item.audioBlocks && item.audioBlocks.length > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-purple-200 bg-purple-50 px-2.5 py-0.5 text-xs font-bold text-purple-900">
+                          <Headphones className="size-3" />
+                          {item.audioBlocks.length} {tr("file nghe", "audio", "音声")}
+                        </span>
+                      )}
                       <span className="text-xs font-semibold text-shinme-muted">
                         {tr("· Lớp: ", "· Class: ", "· クラス：")}
                         <strong className="text-shinme-ink">{item.className}</strong>
@@ -1061,7 +1202,114 @@ export default function AssignmentsPage() {
                     </div>
                   )}
 
-                  {submittingItem.questions.map((q, qIdx) => {
+                  {/* AUDIO BLOCKS WITH GROUPED QUESTIONS (FOR LISTENING MONDAI) */}
+                  {submittingItem.audioBlocks &&
+                    submittingItem.audioBlocks.map((block, bIdx) => {
+                      const blockQs = (submittingItem.questions || []).filter(
+                        (q) => q.audioBlockId === block.id
+                      );
+                      return (
+                        <div
+                          key={block.id}
+                          className="space-y-3 rounded-2xl border-2 border-purple-200 bg-purple-50/30 p-4"
+                        >
+                          <div className="space-y-2 rounded-xl border border-purple-200 bg-white p-3.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-2 text-xs font-extrabold text-purple-950">
+                                <Headphones className="size-4 text-purple-700" />
+                                {block.title || tr(`File nghe ${bIdx + 1}`, `Audio Track ${bIdx + 1}`, `音声 ${bIdx + 1}`)}
+                              </span>
+                              <span className="rounded-full bg-purple-50 px-2.5 py-0.5 font-mono text-xs font-bold text-purple-800">
+                                {blockQs.length} {tr("câu hỏi", "questions", "問")}
+                              </span>
+                            </div>
+                            {block.audioUrl ? (
+                              <audio controls src={block.audioUrl} className="h-10 w-full" />
+                            ) : (
+                              <p className="text-xs italic text-slate-500">
+                                {tr("Chưa có link file nghe cho khối này.", "No audio file attached to this block.", "このブロックに音声ファイルがありません。")}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="space-y-3">
+                            {blockQs.map((q) => {
+                              const qIdx = (submittingItem.questions || []).findIndex((x) => x.id === q.id);
+                              const chosen = quizAnswers[q.id];
+                              const correctIdx = quizResult?.answerKey?.[q.id];
+                              const letters = ["1", "2", "3", "4"];
+
+                              return (
+                                <div
+                                  key={q.id}
+                                  className="rounded-2xl border border-shinme-border bg-white p-4 space-y-3"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-purple-700 px-2.5 py-0.5 font-mono text-xs font-bold text-white">
+                                      {tr(`Câu ${qIdx + 1}`, `Q${qIdx + 1}`, `問${qIdx + 1}`)}
+                                    </span>
+                                    <span className="text-xs font-bold text-shinme-muted">{tr("1đ", "1 pt", "1点")}</span>
+                                  </div>
+
+                                  <div className="font-jp text-sm font-bold leading-relaxed text-shinme-ink">
+                                    <FuriganaText text={q.prompt} />
+                                  </div>
+
+                                  <div className="grid gap-2 sm:grid-cols-2">
+                                    {q.options.map((opt, optIdx) => {
+                                      const isSelected = chosen === optIdx;
+                                      const isCorrect = quizResult && correctIdx === optIdx;
+                                      const isWrongSelected = quizResult && isSelected && correctIdx !== optIdx;
+
+                                      let cls =
+                                        "border-shinme-border bg-shinme-surface text-shinme-ink hover:border-shinme-primary/60";
+                                      if (isCorrect) {
+                                        cls = "border-emerald-600 bg-emerald-50 text-emerald-900 font-bold";
+                                      } else if (isWrongSelected) {
+                                        cls = "border-rose-500 bg-rose-50 text-rose-900 font-bold";
+                                      } else if (isSelected) {
+                                        cls = "border-shinme-primary bg-shinme-leaf/60 text-shinme-primary font-bold";
+                                      }
+
+                                      return (
+                                        <button
+                                          key={optIdx}
+                                          type="button"
+                                          disabled={Boolean(quizResult)}
+                                          onClick={() =>
+                                            setQuizAnswers((prev) => ({ ...prev, [q.id]: optIdx }))
+                                          }
+                                          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left font-jp text-xs transition ${cls}`}
+                                        >
+                                          <span className="flex items-center gap-2">
+                                            <span className="grid size-6 shrink-0 place-items-center rounded-md bg-white font-mono text-xs font-black text-shinme-primary shadow-2xs">
+                                              {letters[optIdx]}
+                                            </span>
+                                            <FuriganaText text={opt} />
+                                          </span>
+                                          {isCorrect && <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />}
+                                          {isWrongSelected && <XCircle className="size-4 shrink-0 text-rose-600" />}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                  {/* STANDALONE QUESTIONS (NOT INSIDE AN AUDIO BLOCK) */}
+                  {submittingItem.questions
+                    .filter(
+                      (q) =>
+                        !q.audioBlockId ||
+                        !(submittingItem.audioBlocks || []).some((b) => b.id === q.audioBlockId)
+                    )
+                    .map((q) => {
+                    const qIdx = (submittingItem.questions || []).findIndex((x) => x.id === q.id);
                     const chosen = quizAnswers[q.id];
                     const correctIdx = quizResult?.answerKey?.[q.id];
                     const letters = ["1", "2", "3", "4"];
@@ -1397,7 +1645,72 @@ export default function AssignmentsPage() {
 
               {viewingItem.questions && viewingItem.questions.length > 0 ? (
                 <div className="space-y-4">
-                  {viewingItem.questions.map((q, qIdx) => {
+                  {viewingItem.audioBlocks &&
+                    viewingItem.audioBlocks.map((block, bIdx) => {
+                      const blockQs = (viewingItem.questions || []).filter(
+                        (q) => q.audioBlockId === block.id
+                      );
+                      return (
+                        <div
+                          key={block.id}
+                          className="space-y-3 rounded-2xl border-2 border-purple-200 bg-purple-50/30 p-4"
+                        >
+                          <div className="space-y-2 rounded-xl border border-purple-200 bg-white p-3.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-2 text-xs font-extrabold text-purple-950">
+                                <Headphones className="size-4 text-purple-700" />
+                                {block.title || tr(`File nghe ${bIdx + 1}`, `Audio Track ${bIdx + 1}`, `音声 ${bIdx + 1}`)}
+                              </span>
+                              <span className="rounded-full bg-purple-50 px-2.5 py-0.5 font-mono text-xs font-bold text-purple-800">
+                                {blockQs.length} {tr("câu hỏi", "questions", "問")}
+                              </span>
+                            </div>
+                            {block.audioUrl && (
+                              <audio controls src={block.audioUrl} className="h-10 w-full" />
+                            )}
+                          </div>
+                          {blockQs.map((q) => {
+                            const qIdx = (viewingItem.questions || []).findIndex((x) => x.id === q.id);
+                            const letters = ["1", "2", "3", "4"];
+                            return (
+                              <div key={q.id} className="rounded-2xl border border-shinme-border bg-white p-4 space-y-3">
+                                <div className="flex items-center justify-between">
+                                  <span className="rounded-lg bg-purple-700 px-2.5 py-0.5 font-mono text-xs font-bold text-white">
+                                    {tr(`Câu ${qIdx + 1}`, `Q${qIdx + 1}`, `問${qIdx + 1}`)}
+                                  </span>
+                                  <span className="text-xs font-bold text-shinme-muted">{tr("1đ", "1 pt", "1点")}</span>
+                                </div>
+                                <div className="font-jp text-base font-bold leading-relaxed text-shinme-ink">
+                                  <FuriganaText text={q.prompt} />
+                                </div>
+                                <div className="grid gap-2 sm:grid-cols-2">
+                                  {q.options.map((opt, optIdx) => (
+                                    <div
+                                      key={optIdx}
+                                      className="flex items-center gap-2 rounded-xl border border-shinme-border bg-shinme-surface px-3 py-2.5 font-jp text-sm text-shinme-ink"
+                                    >
+                                      <span className="grid size-6 shrink-0 place-items-center rounded-md bg-shinme-bg font-mono text-xs font-black text-shinme-primary">
+                                        {letters[optIdx]}
+                                      </span>
+                                      <FuriganaText text={opt} />
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+
+                  {viewingItem.questions
+                    .filter(
+                      (q) =>
+                        !q.audioBlockId ||
+                        !(viewingItem.audioBlocks || []).some((b) => b.id === q.audioBlockId)
+                    )
+                    .map((q) => {
+                    const qIdx = (viewingItem.questions || []).findIndex((x) => x.id === q.id);
                     const letters = ["1", "2", "3", "4"];
                     return (
                       <div key={q.id} className="rounded-2xl border border-shinme-border bg-white p-4 space-y-3">
@@ -1569,6 +1882,7 @@ export default function AssignmentsPage() {
                     <option value="Kanji">{tr("Kanji", "Kanji", "漢字")}</option>
                     <option value="Ngữ pháp">{tr("Ngữ pháp", "Grammar", "文法")}</option>
                     <option value="Đọc hiểu">{tr("Đọc hiểu", "Reading", "読解")}</option>
+                    <option value="Nghe hiểu">{tr("Nghe hiểu", "Listening", "聴解")}</option>
                     <option value="Kaiwa">{tr("Kaiwa", "Conversation", "会話")}</option>
                     <option value="Tổng hợp">{tr("Tổng hợp", "Comprehensive", "総合")}</option>
                   </select>
@@ -1628,6 +1942,277 @@ export default function AssignmentsPage() {
                     onChange={(e) => setFormDescription(e.target.value)}
                     className="w-full rounded-xl border border-shinme-border bg-shinme-surface p-3 text-xs font-medium text-shinme-ink focus:border-shinme-primary focus:outline-none"
                   />
+                </div>
+
+                {/* MULTI-AUDIO-BLOCK LISTENING MONDAI EDITOR */}
+                <div className="sm:col-span-2 space-y-3 rounded-2xl border border-purple-200 bg-purple-50/40 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Headphones className="size-4 text-purple-700" />
+                      <div>
+                        <p className="text-xs font-black text-purple-950">
+                          {tr(
+                            `Khối File Nghe Mondai (${formAudioBlocks.length} file nghe)`,
+                            `Listening Audio Blocks (${formAudioBlocks.length} tracks)`,
+                            `聴解音声ブロック（${formAudioBlocks.length}ファイル）`
+                          )}
+                        </p>
+                        <p className="text-xs text-purple-900/75">
+                          {tr(
+                            "Thêm nhiều file nghe độc lập — dưới mỗi file nghe có thể thêm 1 hoặc nhiều câu hỏi con (tự chấm 1đ/câu).",
+                            "Add multiple audio tracks — attach 1 or more questions under each track (auto-graded 1pt each).",
+                            "複数の音声ファイルを追加し、各音声の下に1問以上の設問を作成できます。"
+                          )}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAddAudioBlock}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-purple-700 px-3.5 py-2 text-xs font-extrabold text-white shadow-2xs transition hover:bg-purple-800"
+                    >
+                      <Plus className="size-3.5" />
+                      {tr("+ File nghe mới", "+ New Audio Track", "+ 音声ブロック追加")}
+                    </button>
+                  </div>
+
+                  {formAudioBlocks.length > 0 && (
+                    <div className="space-y-4">
+                      {formAudioBlocks.map((block, bIdx) => {
+                        const blockQs = formQuestions.filter((q) => q.audioBlockId === block.id);
+                        const isUploadingThis = uploadingAudioBlockId === block.id;
+                        const letters = ["1", "2", "3", "4"];
+
+                        return (
+                          <div
+                            key={block.id}
+                            className="space-y-3 rounded-2xl border-2 border-purple-200 bg-white p-4 shadow-2xs"
+                          >
+                            {/* Audio Block Header */}
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-purple-100 pb-3">
+                              <div className="flex flex-1 items-center gap-2 min-w-[200px]">
+                                <span className="rounded-lg bg-purple-700 px-2.5 py-1 font-mono text-xs font-extrabold text-white">
+                                  #{bIdx + 1}
+                                </span>
+                                <input
+                                  type="text"
+                                  value={block.title}
+                                  onChange={(e) =>
+                                    setFormAudioBlocks((prev) =>
+                                      prev.map((item) =>
+                                        item.id === block.id
+                                          ? { ...item, title: e.target.value }
+                                          : item
+                                      )
+                                    )
+                                  }
+                                  placeholder={tr(`Tên file nghe (VD: Mondai 1 — Câu 1–3)`, `Track title (e.g. Mondai 1 — Q1–3)`, `音声タイトル（例：問題1）`)}
+                                  className="min-w-0 flex-1 rounded-lg border border-purple-200 bg-purple-50/30 px-2.5 py-1.5 text-xs font-bold text-purple-950 focus:border-purple-500 focus:outline-none"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteAudioBlock(block.id)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                              >
+                                <Trash2 className="size-3.5" />
+                                {tr("Xóa khối nghe", "Delete Block", "ブロック削除")}
+                              </button>
+                            </div>
+
+                            {/* Upload MP3 / Direct URL */}
+                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                              <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-purple-300 bg-purple-50 px-3.5 py-2 text-xs font-extrabold text-purple-900 transition hover:bg-purple-100">
+                                {isUploadingThis ? (
+                                  <Loader2 className="size-3.5 animate-spin" />
+                                ) : (
+                                  <Upload className="size-3.5" />
+                                )}
+                                {isUploadingThis
+                                  ? tr(`Đang tải (${audioBlockUploadPct}%)...`, `Uploading (${audioBlockUploadPct}%)...`, `アップロード中 (${audioBlockUploadPct}%)...`)
+                                  : block.audioUrl
+                                    ? tr("Đổi file nghe", "Replace Audio", "音声を変更")
+                                    : tr("Tải lên MP3 / M4A / WAV", "Upload MP3 / M4A / WAV", "音声をアップロード")}
+                                <input
+                                  type="file"
+                                  accept="audio/*,.mp3,.m4a,.wav,.ogg"
+                                  disabled={isUploadingThis}
+                                  onChange={(e) => {
+                                    const picked = e.target.files?.[0];
+                                    e.target.value = "";
+                                    if (picked) handleUploadBlockAudio(block.id, picked);
+                                  }}
+                                  className="hidden"
+                                />
+                              </label>
+
+                              <input
+                                type="url"
+                                value={block.audioUrl}
+                                onChange={(e) =>
+                                  setFormAudioBlocks((prev) =>
+                                    prev.map((item) =>
+                                      item.id === block.id
+                                        ? { ...item, audioUrl: e.target.value }
+                                        : item
+                                    )
+                                  )
+                                }
+                                placeholder={tr("Hoặc dán link audio trực tiếp (https://...mp3)", "Or paste direct audio URL", "または直接音声URLを貼り付け")}
+                                className="flex-1 rounded-xl border border-purple-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 focus:border-purple-500 focus:outline-none"
+                              />
+
+                              {block.audioUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setFormAudioBlocks((prev) =>
+                                      prev.map((item) =>
+                                        item.id === block.id
+                                          ? { ...item, audioUrl: "", audioPath: undefined, audioName: undefined }
+                                          : item
+                                      )
+                                    )
+                                  }
+                                  className="inline-flex items-center justify-center rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                                >
+                                  <X className="size-3.5" />
+                                </button>
+                              )}
+                            </div>
+
+                            {block.audioUrl && (
+                              <div className="rounded-xl border border-purple-200/80 bg-purple-50/40 p-2.5">
+                                <div className="mb-1 flex items-center gap-1.5 text-xs font-bold text-purple-950">
+                                  <Volume2 className="size-3.5 text-purple-700" />
+                                  <span className="truncate">{block.audioName || block.audioUrl}</span>
+                                </div>
+                                <audio controls src={block.audioUrl} className="h-9 w-full" />
+                              </div>
+                            )}
+
+                            {/* Questions belonging to this Audio Block */}
+                            <div className="space-y-2.5 pt-1">
+                              {blockQs.map((q, localIdx) => {
+                                const missing = q.correctIndex < 0 || q.correctIndex > 3;
+                                return (
+                                  <div
+                                    key={q.id}
+                                    className={`rounded-xl border p-3 space-y-2 bg-slate-50/50 ${
+                                      missing ? "border-amber-300" : "border-purple-200/70"
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <div className="flex items-center gap-2">
+                                        <span className="rounded-md bg-purple-700 px-2 py-0.5 font-mono text-xs font-bold text-white">
+                                          {tr(`Câu ${localIdx + 1}`, `Q${localIdx + 1}`, `問${localIdx + 1}`)}
+                                        </span>
+                                        {missing && (
+                                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-900">
+                                            {tr("Chưa chọn đáp án", "Pick answer", "正解未選択")}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const next = formQuestions.filter((item) => item.id !== q.id);
+                                          setFormQuestions(next);
+                                          setFormQuestionsCount(next.length || 5);
+                                          setFormMaxScore(next.length || 10);
+                                        }}
+                                        className="text-xs font-bold text-rose-600 hover:underline"
+                                      >
+                                        {tr("Xóa câu", "Delete", "削除")}
+                                      </button>
+                                    </div>
+
+                                    <input
+                                      type="text"
+                                      value={q.prompt}
+                                      onChange={(e) =>
+                                        setFormQuestions((prev) =>
+                                          prev.map((item) =>
+                                            item.id === q.id ? { ...item, prompt: e.target.value } : item
+                                          )
+                                        )
+                                      }
+                                      placeholder={tr("Nội dung câu hỏi nghe (hỗ trợ 漢字[かんじ])", "Listening question prompt...", "問題文...")}
+                                      className="w-full rounded-lg border border-shinme-border bg-white px-2.5 py-1.5 font-jp text-xs font-bold text-shinme-ink"
+                                    />
+
+                                    <div className="grid gap-2 sm:grid-cols-2">
+                                      {q.options.map((opt, optIdx) => {
+                                        const isRight = q.correctIndex === optIdx;
+                                        return (
+                                          <div
+                                            key={optIdx}
+                                            className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 ${
+                                              isRight
+                                                ? "border-shinme-primary bg-emerald-50"
+                                                : "border-shinme-border bg-white"
+                                            }`}
+                                          >
+                                            <input
+                                              type="radio"
+                                              name={`asg-correct-${q.id}`}
+                                              checked={isRight}
+                                              onChange={() =>
+                                                setFormQuestions((prev) =>
+                                                  prev.map((item) =>
+                                                    item.id === q.id
+                                                      ? { ...item, correctIndex: optIdx }
+                                                      : item
+                                                  )
+                                                )
+                                              }
+                                              className="accent-shinme-primary"
+                                            />
+                                            <span className="font-mono text-xs font-black text-shinme-primary">
+                                              {letters[optIdx]}
+                                            </span>
+                                            <input
+                                              type="text"
+                                              value={opt}
+                                              onChange={(e) =>
+                                                setFormQuestions((prev) =>
+                                                  prev.map((item) => {
+                                                    if (item.id !== q.id) return item;
+                                                    const nextOpts = [...item.options] as [
+                                                      string,
+                                                      string,
+                                                      string,
+                                                      string,
+                                                    ];
+                                                    nextOpts[optIdx] = e.target.value;
+                                                    return { ...item, options: nextOpts };
+                                                  })
+                                                )
+                                              }
+                                              className="min-w-0 flex-1 bg-transparent font-jp text-xs text-shinme-ink focus:outline-none"
+                                            />
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+
+                              <button
+                                type="button"
+                                onClick={() => handleAddQuestionToAudioBlock(block.id)}
+                                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-purple-300 bg-purple-50/50 py-2 text-xs font-extrabold text-purple-900 transition hover:bg-purple-100"
+                              >
+                                <Plus className="size-3.5" />
+                                {tr("Thêm câu hỏi cho file nghe này", "Add Question to This Audio Track", "この音声に問題を追加")}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 {/* QUIZ / PDF IMPORT SECTION FOR ASSIGNMENTS (1 PT PER QUESTION, NO MONDAI/SKILL) */}
@@ -1700,7 +2285,14 @@ export default function AssignmentsPage() {
                       </div>
 
                       <div className="max-h-80 space-y-3 overflow-y-auto pr-1">
-                        {formQuestions.map((q, qIdx) => {
+                        {formQuestions
+                          .filter(
+                            (q) =>
+                              !q.audioBlockId ||
+                              !formAudioBlocks.some((b) => b.id === q.audioBlockId)
+                          )
+                          .map((q) => {
+                          const qIdx = formQuestions.findIndex((x) => x.id === q.id);
                           const missing = q.correctIndex < 0 || q.correctIndex > 3;
                           const letters = ["1", "2", "3", "4"];
                           return (
