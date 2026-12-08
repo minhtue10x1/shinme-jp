@@ -213,6 +213,14 @@ export type AssignmentAudioBlock = {
   audioName?: string;
 };
 
+export type AssignmentReadingBlock = {
+  id: string;
+  title: string;
+  passageType?: "short" | "medium" | "long" | "info";
+  passageText?: string;
+  passageImageUrl?: string;
+};
+
 export type AssignmentDoc = {
   id: string;
   code: string;
@@ -228,6 +236,8 @@ export type AssignmentDoc = {
   description?: string;
   /** Optional audio blocks for Listening Mondai (1 or many audio files, each with 1+ linked questions) */
   audioBlocks?: AssignmentAudioBlock[];
+  /** Optional reading blocks for Reading Mondai (short/medium/long passages or images, each with 1+ linked questions) */
+  readingBlocks?: AssignmentReadingBlock[];
   /** Optional multiple-choice quiz questions (1 pt each, imported from PDF or authored manually) */
   questions?: TestQuestion[];
   createdBy: string;

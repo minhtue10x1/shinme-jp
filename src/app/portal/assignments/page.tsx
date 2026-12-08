@@ -11,8 +11,10 @@ import {
   Eye,
   FileUp,
   Filter,
+  FileText,
   GraduationCap,
   Headphones,
+  Image as ImageIcon,
   ListTodo,
   Loader2,
   MessageSquare,
@@ -52,11 +54,14 @@ import {
   submitAssignmentAnswer,
   gradeAssignmentSubmission,
   uploadExamChoukaiAudio,
+  uploadExamPosterImage,
   getClasses,
   getAllUsers,
 } from "@/lib/db/services";
+import { compressPosterImage } from "@/lib/image-utils";
 import type {
   AssignmentAudioBlock,
+  AssignmentReadingBlock,
   AssignmentDoc,
   AssignmentSubmissionInfo,
   ClassDoc,
@@ -156,7 +161,143 @@ export default function AssignmentsPage() {
   const [formAudioBlocks, setFormAudioBlocks] = useState<AssignmentAudioBlock[]>([]);
   const [uploadingAudioBlockId, setUploadingAudioBlockId] = useState<string | null>(null);
   const [audioBlockUploadPct, setAudioBlockUploadPct] = useState(0);
+  const [formReadingBlocks, setFormReadingBlocks] = useState<AssignmentReadingBlock[]>([]);
+  const [uploadingReadingBlockId, setUploadingReadingBlockId] = useState<string | null>(null);
   const [formQuestions, setFormQuestions] = useState<TestQuestion[]>([]);
+
+  const readingTypeLabel = (t?: AssignmentReadingBlock["passageType"]) => {
+    if (t === "short") return tr("Đoản văn", "Short Passage", "短文");
+    if (t === "medium") return tr("Trung văn", "Medium Passage", "中文");
+    if (t === "long") return tr("Trường văn", "Long Passage", "長文");
+    if (t === "info") return tr("Tìm kiếm thông tin", "Info Retrieval", "情報検索");
+    return tr("Đọc hiểu", "Reading", "読解");
+  };
+
+  const applyUnderlineToInput = (
+    elementId: string,
+    currentVal: string,
+    onUpdate: (next: string) => void
+  ) => {
+    const el = document.getElementById(elementId) as HTMLTextAreaElement | HTMLInputElement | null;
+    if (!el) return;
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    if (start === end) {
+      toast.info(
+        tr(
+          "Hãy bôi đen đoạn chữ cần gạch chân rồi bấm nút này.",
+          "Highlight the text you want to underline first, then click this button.",
+          "下線を引きたい文字を選択してから押してください。"
+        )
+      );
+      el.focus();
+      return;
+    }
+    const selected = currentVal.slice(start, end);
+    const wrapped =
+      selected.startsWith("<u>") && selected.endsWith("</u>")
+        ? selected.slice(3, -4)
+        : `<u>${selected}</u>`;
+    const nextVal = currentVal.slice(0, start) + wrapped + currentVal.slice(end);
+    onUpdate(nextVal);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start, start + wrapped.length);
+    });
+  };
+
+  const handleAddReadingBlock = (passageType: AssignmentReadingBlock["passageType"] = "medium") => {
+    const blockId = `rb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+    const blockNum = formReadingBlocks.length + 1;
+    const newBlock: AssignmentReadingBlock = {
+      id: blockId,
+      title: `${tr("Bài đọc", "Passage", "読解")} ${blockNum} — ${readingTypeLabel(passageType)}`,
+      passageType,
+      passageText: "",
+    };
+    const starterQ: TestQuestion = {
+      id: `rq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      type: "dokkai",
+      section: "bunpou_dokkai",
+      passageGroupId: blockId,
+      mondaiLabel: "",
+      grammarPoint: "",
+      points: 1,
+      prompt: tr(
+        "Đọc đoạn văn trên và chọn đáp án đúng nhất (Câu 1)",
+        "Read the passage above and choose the best answer (Q1)",
+        "上の文章を読んで最もよいものを1つ選びなさい（問1）"
+      ),
+      options: ["1", "2", "3", "4"],
+      correctIndex: -1,
+      explanation: "",
+    };
+    setFormReadingBlocks((prev) => [...prev, newBlock]);
+    setFormType("Đọc hiểu");
+    const nextQs = [...formQuestions, starterQ];
+    setFormQuestions(nextQs);
+    setFormQuestionsCount(nextQs.length);
+    setFormMaxScore(nextQs.length);
+  };
+
+  const handleAddQuestionToReadingBlock = (blockId: string) => {
+    const existingInBlock = formQuestions.filter((q) => q.passageGroupId === blockId).length;
+    const newQ: TestQuestion = {
+      id: `rq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      type: "dokkai",
+      section: "bunpou_dokkai",
+      passageGroupId: blockId,
+      mondaiLabel: "",
+      grammarPoint: "",
+      points: 1,
+      prompt: tr(
+        `Đọc đoạn văn trên và chọn đáp án đúng nhất (Câu ${existingInBlock + 1})`,
+        `Read the passage above and choose the best answer (Q${existingInBlock + 1})`,
+        `上の文章を読んで最もよいものを1つ選びなさい（問${existingInBlock + 1}）`
+      ),
+      options: ["1", "2", "3", "4"],
+      correctIndex: -1,
+      explanation: "",
+    };
+    const nextQs = [...formQuestions, newQ];
+    setFormQuestions(nextQs);
+    setFormQuestionsCount(nextQs.length);
+    setFormMaxScore(nextQs.length);
+  };
+
+  const handleDeleteReadingBlock = (blockId: string) => {
+    setFormReadingBlocks((prev) => prev.filter((b) => b.id !== blockId));
+    const nextQs = formQuestions.filter((q) => q.passageGroupId !== blockId);
+    setFormQuestions(nextQs);
+    setFormQuestionsCount(nextQs.length || 5);
+    setFormMaxScore(nextQs.length || 10);
+  };
+
+  const handleUploadReadingImage = async (blockId: string, file: File) => {
+    try {
+      setUploadingReadingBlockId(blockId);
+      const { blob, dataUrl } = await compressPosterImage(file);
+      let url = dataUrl;
+      try {
+        url = await uploadExamPosterImage(blob);
+      } catch {
+        url = dataUrl;
+      }
+      setFormReadingBlocks((prev) =>
+        prev.map((b) => (b.id === blockId ? { ...b, passageImageUrl: url } : b))
+      );
+      toast.success(
+        tr("Đã tải ảnh bài đọc lên thành công!", "Reading passage image uploaded!", "読解画像をアップロードしました！")
+      );
+    } catch (err) {
+      console.error("Upload reading block image error:", err);
+      toast.error(
+        tr("Không thể tải ảnh bài đọc lên. Vui lòng thử lại.", "Failed to upload image.", "画像をアップロードできませんでした。")
+      );
+    } finally {
+      setUploadingReadingBlockId(null);
+    }
+  };
 
   const handleAddAudioBlock = () => {
     const blockId = `ab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
@@ -377,6 +518,7 @@ export default function AssignmentsPage() {
     setFormTitleJa("");
     setFormDescription("");
     setFormAudioBlocks([]);
+    setFormReadingBlocks([]);
     setFormQuestions([]);
     setFormQuestionsCount(5);
     setFormMaxScore(10);
@@ -398,6 +540,7 @@ export default function AssignmentsPage() {
     setFormMaxScore(item.maxScore || 10);
     setFormDescription(item.description || "");
     setFormAudioBlocks(item.audioBlocks || []);
+    setFormReadingBlocks(item.readingBlocks || []);
 
     if (item.questions && item.questions.length > 0) {
       try {
@@ -750,6 +893,28 @@ export default function AssignmentsPage() {
         ...(b.audioName ? { audioName: b.audioName } : {}),
       }));
 
+    const cleanReadingBlocks: AssignmentReadingBlock[] = formReadingBlocks
+      .filter(
+        (b) =>
+          Boolean(b.passageText?.trim()) ||
+          Boolean(b.passageImageUrl?.trim()) ||
+          formQuestions.some((q) => q.passageGroupId === b.id)
+      )
+      .map((b, i) => ({
+        id: b.id,
+        title: b.title.trim() || `Bài đọc ${i + 1}`,
+        ...(b.passageType ? { passageType: b.passageType } : {}),
+        ...(b.passageText?.trim() ? { passageText: b.passageText } : {}),
+        ...(b.passageImageUrl?.trim() ? { passageImageUrl: b.passageImageUrl.trim() } : {}),
+      }));
+
+    const resolvedType =
+      cleanAudioBlocks.length > 0
+        ? "Nghe hiểu"
+        : cleanReadingBlocks.length > 0
+          ? "Đọc hiểu"
+          : formType;
+
     const isQuiz = formQuestions.length > 0;
     const newDoc: AssignmentDoc = {
       id: draftAsgIdRef.current,
@@ -759,12 +924,13 @@ export default function AssignmentsPage() {
       classId: formClassId,
       className,
       level: formLevel,
-      type: cleanAudioBlocks.length > 0 ? "Nghe hiểu" : formType,
+      type: resolvedType,
       dueDate: formDueDate,
       questionsCount: isQuiz ? formQuestions.length : Number(formQuestionsCount) || 5,
       maxScore: isQuiz ? formQuestions.length : Number(formMaxScore) || 10,
       ...(formDescription.trim() ? { description: formDescription.trim() } : {}),
       ...(cleanAudioBlocks.length > 0 ? { audioBlocks: cleanAudioBlocks } : {}),
+      ...(cleanReadingBlocks.length > 0 ? { readingBlocks: cleanReadingBlocks } : {}),
       ...(isQuiz
         ? {
             questions: formQuestions.map((q) => ({
@@ -801,6 +967,7 @@ export default function AssignmentsPage() {
       setEditingAssignmentId(null);
       draftAsgIdRef.current = `asg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
       setFormAudioBlocks([]);
+      setFormReadingBlocks([]);
       setFormQuestions([]);
       setFormTitle("");
       setFormTitleJa("");
@@ -976,6 +1143,12 @@ export default function AssignmentsPage() {
                         <span className="inline-flex items-center gap-1 rounded-full border border-purple-200 bg-purple-50 px-2.5 py-0.5 text-xs font-bold text-purple-900">
                           <Headphones className="size-3" />
                           {item.audioBlocks.length} {tr("file nghe", "audio", "音声")}
+                        </span>
+                      )}
+                      {item.readingBlocks && item.readingBlocks.length > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-xs font-bold text-sky-900">
+                          <FileText className="size-3" />
+                          {item.readingBlocks.length} {tr("bài đọc", "passages", "読解")}
                         </span>
                       )}
                       <span className="text-xs font-semibold text-shinme-muted">
@@ -1304,12 +1477,135 @@ export default function AssignmentsPage() {
                       );
                     })}
 
-                  {/* STANDALONE QUESTIONS (NOT INSIDE AN AUDIO BLOCK) */}
+                  {/* READING BLOCKS WITH GROUPED QUESTIONS (SHORT / MEDIUM / LONG / INFO) */}
+                  {submittingItem.readingBlocks &&
+                    submittingItem.readingBlocks.map((block, bIdx) => {
+                      const blockQs = (submittingItem.questions || []).filter(
+                        (q) => q.passageGroupId === block.id
+                      );
+                      return (
+                        <div
+                          key={block.id}
+                          className="space-y-3 rounded-2xl border-2 border-sky-200 bg-sky-50/30 p-4"
+                        >
+                          <div className="space-y-3 rounded-xl border border-sky-200 bg-[#FAF8F2] p-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-sky-200/70 pb-2">
+                              <span className="inline-flex items-center gap-2 text-xs font-extrabold text-sky-950">
+                                <FileText className="size-4 text-sky-700" />
+                                <FuriganaText
+                                  text={
+                                    block.title ||
+                                    tr(`Bài đọc ${bIdx + 1}`, `Passage ${bIdx + 1}`, `読解 ${bIdx + 1}`)
+                                  }
+                                />
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                {block.passageType && (
+                                  <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-bold text-sky-800 border border-sky-200">
+                                    {readingTypeLabel(block.passageType)}
+                                  </span>
+                                )}
+                                <span className="rounded-full bg-sky-100 px-2.5 py-0.5 font-mono text-xs font-bold text-sky-900">
+                                  {blockQs.length} {tr("câu hỏi", "questions", "問")}
+                                </span>
+                              </div>
+                            </div>
+
+                            {block.passageImageUrl && (
+                              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white p-2">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={block.passageImageUrl}
+                                  alt={block.title || "Reading passage"}
+                                  className="max-h-[420px] w-full rounded-lg object-contain"
+                                />
+                              </div>
+                            )}
+
+                            {block.passageText && (
+                              <div className="whitespace-pre-line font-jp text-sm leading-loose text-slate-900">
+                                <FuriganaText text={block.passageText} />
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="space-y-3">
+                            {blockQs.map((q) => {
+                              const qIdx = (submittingItem.questions || []).findIndex((x) => x.id === q.id);
+                              const chosen = quizAnswers[q.id];
+                              const correctIdx = quizResult?.answerKey?.[q.id];
+                              const letters = ["1", "2", "3", "4"];
+
+                              return (
+                                <div
+                                  key={q.id}
+                                  className="rounded-2xl border border-shinme-border bg-white p-4 space-y-3"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-2.5 py-0.5 font-mono text-xs font-bold text-white">
+                                      {tr(`Câu ${qIdx + 1}`, `Q${qIdx + 1}`, `問${qIdx + 1}`)}
+                                    </span>
+                                    <span className="text-xs font-bold text-shinme-muted">{tr("1đ", "1 pt", "1点")}</span>
+                                  </div>
+
+                                  <div className="font-jp text-sm font-bold leading-relaxed text-shinme-ink">
+                                    <FuriganaText text={q.prompt} />
+                                  </div>
+
+                                  <div className="grid gap-2 sm:grid-cols-2">
+                                    {q.options.map((opt, optIdx) => {
+                                      const isSelected = chosen === optIdx;
+                                      const isCorrect = quizResult && correctIdx === optIdx;
+                                      const isWrongSelected = quizResult && isSelected && correctIdx !== optIdx;
+
+                                      let cls =
+                                        "border-shinme-border bg-shinme-surface text-shinme-ink hover:border-shinme-primary/60";
+                                      if (isCorrect) {
+                                        cls = "border-emerald-600 bg-emerald-50 text-emerald-900 font-bold";
+                                      } else if (isWrongSelected) {
+                                        cls = "border-rose-500 bg-rose-50 text-rose-900 font-bold";
+                                      } else if (isSelected) {
+                                        cls = "border-shinme-primary bg-shinme-leaf/60 text-shinme-primary font-bold";
+                                      }
+
+                                      return (
+                                        <button
+                                          key={optIdx}
+                                          type="button"
+                                          disabled={Boolean(quizResult)}
+                                          onClick={() =>
+                                            setQuizAnswers((prev) => ({ ...prev, [q.id]: optIdx }))
+                                          }
+                                          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left font-jp text-xs transition ${cls}`}
+                                        >
+                                          <span className="flex items-center gap-2">
+                                            <span className="grid size-6 shrink-0 place-items-center rounded-md bg-white font-mono text-xs font-black text-shinme-primary shadow-2xs">
+                                              {letters[optIdx]}
+                                            </span>
+                                            <FuriganaText text={opt} />
+                                          </span>
+                                          {isCorrect && <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />}
+                                          {isWrongSelected && <XCircle className="size-4 shrink-0 text-rose-600" />}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                  {/* STANDALONE QUESTIONS (NOT INSIDE AN AUDIO OR READING BLOCK) */}
                   {submittingItem.questions
                     .filter(
                       (q) =>
-                        !q.audioBlockId ||
-                        !(submittingItem.audioBlocks || []).some((b) => b.id === q.audioBlockId)
+                        (!q.audioBlockId ||
+                          !(submittingItem.audioBlocks || []).some((b) => b.id === q.audioBlockId)) &&
+                        (!q.passageGroupId ||
+                          !(submittingItem.readingBlocks || []).some((b) => b.id === q.passageGroupId))
                     )
                     .map((q) => {
                     const qIdx = (submittingItem.questions || []).findIndex((x) => x.id === q.id);
@@ -1710,11 +2006,95 @@ export default function AssignmentsPage() {
                       );
                     })}
 
+                  {viewingItem.readingBlocks &&
+                    viewingItem.readingBlocks.map((block, bIdx) => {
+                      const blockQs = (viewingItem.questions || []).filter(
+                        (q) => q.passageGroupId === block.id
+                      );
+                      return (
+                        <div
+                          key={block.id}
+                          className="space-y-3 rounded-2xl border-2 border-sky-200 bg-sky-50/30 p-4"
+                        >
+                          <div className="space-y-3 rounded-xl border border-sky-200 bg-[#FAF8F2] p-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-sky-200/70 pb-2">
+                              <span className="inline-flex items-center gap-2 text-xs font-extrabold text-sky-950">
+                                <FileText className="size-4 text-sky-700" />
+                                <FuriganaText
+                                  text={
+                                    block.title ||
+                                    tr(`Bài đọc ${bIdx + 1}`, `Passage ${bIdx + 1}`, `読解 ${bIdx + 1}`)
+                                  }
+                                />
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                {block.passageType && (
+                                  <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-bold text-sky-800 border border-sky-200">
+                                    {readingTypeLabel(block.passageType)}
+                                  </span>
+                                )}
+                                <span className="rounded-full bg-sky-100 px-2.5 py-0.5 font-mono text-xs font-bold text-sky-900">
+                                  {blockQs.length} {tr("câu hỏi", "questions", "問")}
+                                </span>
+                              </div>
+                            </div>
+                            {block.passageImageUrl && (
+                              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white p-2">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={block.passageImageUrl}
+                                  alt={block.title || "Reading passage"}
+                                  className="max-h-[420px] w-full rounded-lg object-contain"
+                                />
+                              </div>
+                            )}
+                            {block.passageText && (
+                              <div className="whitespace-pre-line font-jp text-sm leading-loose text-slate-900">
+                                <FuriganaText text={block.passageText} />
+                              </div>
+                            )}
+                          </div>
+                          {blockQs.map((q) => {
+                            const qIdx = (viewingItem.questions || []).findIndex((x) => x.id === q.id);
+                            const letters = ["1", "2", "3", "4"];
+                            return (
+                              <div key={q.id} className="rounded-2xl border border-shinme-border bg-white p-4 space-y-3">
+                                <div className="flex items-center justify-between">
+                                  <span className="rounded-lg bg-sky-700 px-2.5 py-0.5 font-mono text-xs font-bold text-white">
+                                    {tr(`Câu ${qIdx + 1}`, `Q${qIdx + 1}`, `問${qIdx + 1}`)}
+                                  </span>
+                                  <span className="text-xs font-bold text-shinme-muted">{tr("1đ", "1 pt", "1点")}</span>
+                                </div>
+                                <div className="font-jp text-base font-bold leading-relaxed text-shinme-ink">
+                                  <FuriganaText text={q.prompt} />
+                                </div>
+                                <div className="grid gap-2 sm:grid-cols-2">
+                                  {q.options.map((opt, optIdx) => (
+                                    <div
+                                      key={optIdx}
+                                      className="flex items-center gap-2 rounded-xl border border-shinme-border bg-shinme-surface px-3 py-2.5 font-jp text-sm text-shinme-ink"
+                                    >
+                                      <span className="grid size-6 shrink-0 place-items-center rounded-md bg-shinme-bg font-mono text-xs font-black text-shinme-primary">
+                                        {letters[optIdx]}
+                                      </span>
+                                      <FuriganaText text={opt} />
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+
                   {viewingItem.questions
                     .filter(
                       (q) =>
-                        !q.audioBlockId ||
-                        !(viewingItem.audioBlocks || []).some((b) => b.id === q.audioBlockId)
+                        (!q.audioBlockId ||
+                          !(viewingItem.audioBlocks || []).some((b) => b.id === q.audioBlockId)) &&
+                        (!q.passageGroupId ||
+                          !(viewingItem.readingBlocks || []).some((b) => b.id === q.passageGroupId))
                     )
                     .map((q) => {
                     const qIdx = (viewingItem.questions || []).findIndex((x) => x.id === q.id);
@@ -1886,11 +2266,17 @@ export default function AssignmentsPage() {
                     {tr("Thể loại bài", "Category", "カテゴリー")}
                   </label>
                   <select
-                    value={formAudioBlocks.length > 0 ? "Nghe hiểu" : formType}
-                    disabled={formAudioBlocks.length > 0}
+                    value={
+                      formAudioBlocks.length > 0
+                        ? "Nghe hiểu"
+                        : formReadingBlocks.length > 0
+                          ? "Đọc hiểu"
+                          : formType
+                    }
+                    disabled={formAudioBlocks.length > 0 || formReadingBlocks.length > 0}
                     onChange={(e) => setFormType(e.target.value as any)}
                     className={`h-10 w-full rounded-xl border border-shinme-border px-3 text-xs font-semibold text-shinme-ink focus:border-shinme-primary focus:outline-none ${
-                      formAudioBlocks.length > 0
+                      formAudioBlocks.length > 0 || formReadingBlocks.length > 0
                         ? "cursor-not-allowed bg-slate-100 text-slate-500"
                         : "bg-shinme-surface"
                     }`}
@@ -1908,6 +2294,15 @@ export default function AssignmentsPage() {
                         "Đang có file nghe — cố định loại Nghe hiểu (xóa hết khối nghe nếu muốn đổi loại).",
                         "Locked to Listening while audio blocks exist (remove all audio blocks to switch).",
                         "音声ブロックがあるため「聴解」に固定されています（変更するには音声を全削除してください）。"
+                      )}
+                    </p>
+                  )}
+                  {formReadingBlocks.length > 0 && (
+                    <p className="text-xs text-sky-800">
+                      {tr(
+                        "Đang có bài đọc — cố định loại Đọc hiểu (xóa hết khối đọc nếu muốn đổi loại).",
+                        "Locked to Reading while passage blocks exist (remove all reading blocks to switch).",
+                        "読解ブロックがあるため「読解」に固定されています（変更するには読解を全削除してください）。"
                       )}
                     </p>
                   )}
@@ -2242,6 +2637,437 @@ export default function AssignmentsPage() {
                 </div>
                 )}
 
+                {/* MULTI-READING-BLOCK DOKKAI MONDAI EDITOR (only visible when category is Đọc hiểu) */}
+                {(formType === "Đọc hiểu" || formReadingBlocks.length > 0) && (
+                  <div className="sm:col-span-2 space-y-3 rounded-2xl border border-sky-200 bg-sky-50/40 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <FileText className="size-4 text-sky-700" />
+                        <div>
+                          <p className="text-xs font-black text-sky-950">
+                            {tr(
+                              `Khối Bài Đọc Hiểu (${formReadingBlocks.length} bài đọc)`,
+                              `Reading Passage Blocks (${formReadingBlocks.length} passages)`,
+                              `読解ブロック（${formReadingBlocks.length}本）`
+                            )}
+                          </p>
+                          <p className="text-xs text-sky-900/75">
+                            {tr(
+                              "Mỗi block là 1 bài đọc (Đoản / Trung / Trường văn / Tìm thông tin) — hỗ trợ gõ xuống dòng, Furigana 漢字[かんじ], gạch chân <u>...</u> hoặc tải ảnh bài đọc nhanh.",
+                              "Each block is 1 reading passage (short/medium/long/info) with multi-line text, Furigana, underline, or quick image upload.",
+                              "短文・中文・長文・情報検索ごとにブロックを作成し、ルビ・下線・画像添付に対応します。"
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleAddReadingBlock("short")}
+                          className="inline-flex items-center gap-1 rounded-xl border border-sky-300 bg-white px-2.5 py-1.5 text-xs font-extrabold text-sky-900 hover:bg-sky-50"
+                        >
+                          <Plus className="size-3.5" />
+                          {tr("Đoản văn", "Short", "短文")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAddReadingBlock("medium")}
+                          className="inline-flex items-center gap-1 rounded-xl bg-sky-700 px-2.5 py-1.5 text-xs font-extrabold text-white hover:bg-sky-800"
+                        >
+                          <Plus className="size-3.5" />
+                          {tr("Trung văn", "Medium", "中文")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAddReadingBlock("long")}
+                          className="inline-flex items-center gap-1 rounded-xl bg-sky-800 px-2.5 py-1.5 text-xs font-extrabold text-white hover:bg-sky-900"
+                        >
+                          <Plus className="size-3.5" />
+                          {tr("Trường văn", "Long", "長文")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAddReadingBlock("info")}
+                          className="inline-flex items-center gap-1 rounded-xl border border-sky-300 bg-white px-2.5 py-1.5 text-xs font-extrabold text-sky-900 hover:bg-sky-50"
+                        >
+                          <Plus className="size-3.5" />
+                          {tr("Tìm thông tin", "Info", "情報検索")}
+                        </button>
+                      </div>
+                    </div>
+
+                    {formReadingBlocks.length > 0 && (
+                      <div className="space-y-4">
+                        {formReadingBlocks.map((block, bIdx) => {
+                          const blockQs = formQuestions.filter((q) => q.passageGroupId === block.id);
+                          const isUploadingImg = uploadingReadingBlockId === block.id;
+                          const letters = ["1", "2", "3", "4"];
+
+                          return (
+                            <div
+                              key={block.id}
+                              className="space-y-3 rounded-2xl border-2 border-sky-200 bg-white p-4 shadow-2xs"
+                            >
+                              {/* Reading Block Header */}
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-3">
+                                <div className="flex flex-1 flex-wrap items-center gap-2 min-w-[220px]">
+                                  <span className="rounded-lg bg-sky-700 px-2.5 py-1 font-mono text-xs font-extrabold text-white">
+                                    #{bIdx + 1}
+                                  </span>
+                                  <input
+                                    type="text"
+                                    value={block.title}
+                                    onChange={(e) =>
+                                      setFormReadingBlocks((prev) =>
+                                        prev.map((item) =>
+                                          item.id === block.id ? { ...item, title: e.target.value } : item
+                                        )
+                                      )
+                                    }
+                                    placeholder={tr("Tiêu đề bài đọc (hỗ trợ 漢字[かんじ])", "Passage title...", "本文タイトル...")}
+                                    className="min-w-0 flex-1 rounded-lg border border-sky-200 bg-sky-50/30 px-2.5 py-1.5 font-jp text-xs font-bold text-sky-950 focus:border-sky-500 focus:outline-none"
+                                  />
+                                  <select
+                                    value={block.passageType || "medium"}
+                                    onChange={(e) =>
+                                      setFormReadingBlocks((prev) =>
+                                        prev.map((item) =>
+                                          item.id === block.id
+                                            ? {
+                                                ...item,
+                                                passageType: e.target.value as AssignmentReadingBlock["passageType"],
+                                              }
+                                            : item
+                                        )
+                                      )
+                                    }
+                                    className="rounded-lg border border-sky-200 bg-white px-2 py-1.5 text-xs font-bold text-sky-900"
+                                  >
+                                    <option value="short">{tr("Đoản văn", "Short", "短文")}</option>
+                                    <option value="medium">{tr("Trung văn", "Medium", "中文")}</option>
+                                    <option value="long">{tr("Trường văn", "Long", "長文")}</option>
+                                    <option value="info">{tr("Tìm thông tin", "Info", "情報検索")}</option>
+                                  </select>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteReadingBlock(block.id)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                                >
+                                  <Trash2 className="size-3.5" />
+                                  {tr("Xóa bài đọc", "Delete Block", "削除")}
+                                </button>
+                              </div>
+
+                              {/* Quick Image Uploader (Upload / Drag-Drop / Ctrl+V) */}
+                              <div
+                                tabIndex={0}
+                                onPaste={(e) => {
+                                  const items = e.clipboardData?.items;
+                                  if (!items) return;
+                                  for (const item of Array.from(items)) {
+                                    if (item.type.startsWith("image/")) {
+                                      const f = item.getAsFile();
+                                      if (f) {
+                                        e.preventDefault();
+                                        handleUploadReadingImage(block.id, f);
+                                        break;
+                                      }
+                                    }
+                                  }
+                                }}
+                                onDragOver={(e) => e.preventDefault()}
+                                onDrop={(e) => {
+                                  e.preventDefault();
+                                  const dropped = e.dataTransfer.files?.[0];
+                                  if (dropped && dropped.type.startsWith("image/")) {
+                                    handleUploadReadingImage(block.id, dropped);
+                                  }
+                                }}
+                                className="rounded-xl border border-dashed border-sky-300 bg-sky-50/30 p-3 focus:border-sky-600 focus:outline-none"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-900">
+                                    <ImageIcon className="size-3.5 text-sky-700" />
+                                    {tr(
+                                      "Ảnh bài đọc nhanh (tuỳ chọn — chọn ảnh, kéo thả hoặc bấm vào đây rồi Ctrl+V)",
+                                      "Quick Passage Image (optional — upload, drop, or focus & Ctrl+V)",
+                                      "読解画像（任意 — 選択・ドロップ・Ctrl+V対応）"
+                                    )}
+                                  </span>
+                                  <div className="flex items-center gap-2">
+                                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-xs font-bold text-sky-800 hover:bg-sky-50">
+                                      {isUploadingImg ? (
+                                        <Loader2 className="size-3.5 animate-spin" />
+                                      ) : (
+                                        <Upload className="size-3.5" />
+                                      )}
+                                      {isUploadingImg
+                                        ? tr("Đang tải...", "Uploading...", "アップロード中...")
+                                        : block.passageImageUrl
+                                          ? tr("Đổi ảnh", "Replace", "変更")
+                                          : tr("Tải ảnh lên", "Upload Image", "画像を選択")}
+                                      <input
+                                        type="file"
+                                        accept="image/*"
+                                        disabled={isUploadingImg}
+                                        onChange={(e) => {
+                                          const picked = e.target.files?.[0];
+                                          e.target.value = "";
+                                          if (picked) handleUploadReadingImage(block.id, picked);
+                                        }}
+                                        className="hidden"
+                                      />
+                                    </label>
+                                    {block.passageImageUrl && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setFormReadingBlocks((prev) =>
+                                            prev.map((item) =>
+                                              item.id === block.id
+                                                ? { ...item, passageImageUrl: undefined }
+                                                : item
+                                            )
+                                          )
+                                        }
+                                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                                      >
+                                        <X className="size-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                                {block.passageImageUrl && (
+                                  <div className="mt-2 overflow-hidden rounded-lg border border-slate-200 bg-white p-1.5">
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={block.passageImageUrl}
+                                      alt={block.title || "Passage preview"}
+                                      className="max-h-56 w-full rounded object-contain"
+                                    />
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Multi-line Passage Textarea + Underline Tool + Live Furigana Preview */}
+                              <div className="space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <label
+                                    htmlFor={`rb-text-${block.id}`}
+                                    className="text-xs font-bold text-slate-700"
+                                  >
+                                    {tr(
+                                      "Nội dung đoạn văn (Hỗ trợ xuống dòng, 漢字[かんじ] và <u>gạch chân</u> — có thể để trống nếu chỉ dùng ảnh)",
+                                      "Passage text (multi-line, Furigana & <u>underline</u> — optional if using image)",
+                                      "本文（改行・漢字[かんじ]・<u>下線</u>対応 — 画像のみの場合は空欄可）"
+                                    )}
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      applyUnderlineToInput(
+                                        `rb-text-${block.id}`,
+                                        block.passageText || "",
+                                        (nextVal) =>
+                                          setFormReadingBlocks((prev) =>
+                                            prev.map((item) =>
+                                              item.id === block.id ? { ...item, passageText: nextVal } : item
+                                            )
+                                          )
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-xs font-extrabold text-[#135E36] hover:bg-emerald-100"
+                                  >
+                                    <span className="underline decoration-2 underline-offset-2">U</span>
+                                    {tr("Gạch chân từ", "Underline", "下線")}
+                                  </button>
+                                </div>
+                                <textarea
+                                  id={`rb-text-${block.id}`}
+                                  rows={5}
+                                  value={block.passageText || ""}
+                                  onChange={(e) =>
+                                    setFormReadingBlocks((prev) =>
+                                      prev.map((item) =>
+                                        item.id === block.id
+                                          ? { ...item, passageText: e.target.value }
+                                          : item
+                                      )
+                                    )
+                                  }
+                                  placeholder={tr(
+                                    "Dán hoặc gõ đoạn văn tiếng Nhật tại đây (Enter để xuống dòng)...",
+                                    "Paste or type Japanese reading passage here...",
+                                    "日本語の本文を入力または貼り付けてください..."
+                                  )}
+                                  className="w-full rounded-xl border border-shinme-border bg-white p-3 font-jp text-xs leading-relaxed text-shinme-ink focus:border-sky-600 focus:outline-none"
+                                />
+                                {block.passageText && (
+                                  <div className="rounded-xl border border-sky-200/80 bg-[#FAF8F2] p-3">
+                                    <p className="mb-1 flex items-center gap-1 text-xs font-bold text-[#135E36]">
+                                      <Eye className="size-3.5" />
+                                      {tr("Xem trước bài đọc (Furigana & Gạch chân):", "Passage Preview:", "本文プレビュー:")}
+                                    </p>
+                                    <div className="whitespace-pre-line font-jp text-sm leading-loose text-slate-900">
+                                      <FuriganaText text={block.passageText} />
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Questions belonging to this Reading Block */}
+                              <div className="space-y-2.5 pt-1">
+                                {blockQs.map((q, localIdx) => {
+                                  const missing = q.correctIndex < 0 || q.correctIndex > 3;
+                                  return (
+                                    <div
+                                      key={q.id}
+                                      className={`rounded-xl border p-3 space-y-2 bg-slate-50/50 ${
+                                        missing ? "border-amber-300" : "border-sky-200/70"
+                                      }`}
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2">
+                                          <span className="rounded-md bg-sky-700 px-2 py-0.5 font-mono text-xs font-bold text-white">
+                                            {tr(`Câu ${localIdx + 1}`, `Q${localIdx + 1}`, `問${localIdx + 1}`)}
+                                          </span>
+                                          {missing && (
+                                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-900">
+                                              {tr("Chưa chọn đáp án", "Pick answer", "正解未選択")}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              applyUnderlineToInput(
+                                                `rq-prompt-${q.id}`,
+                                                q.prompt,
+                                                (nextVal) =>
+                                                  setFormQuestions((prev) =>
+                                                    prev.map((item) =>
+                                                      item.id === q.id ? { ...item, prompt: nextVal } : item
+                                                    )
+                                                  )
+                                              )
+                                            }
+                                            className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-xs font-bold text-[#135E36] hover:bg-emerald-100"
+                                          >
+                                            <span className="underline">U</span>
+                                            {tr("Gạch chân", "Underline", "下線")}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const next = formQuestions.filter((item) => item.id !== q.id);
+                                              setFormQuestions(next);
+                                              setFormQuestionsCount(next.length || 5);
+                                              setFormMaxScore(next.length || 10);
+                                            }}
+                                            className="text-xs font-bold text-rose-600 hover:underline"
+                                          >
+                                            {tr("Xóa câu", "Delete", "削除")}
+                                          </button>
+                                        </div>
+                                      </div>
+
+                                      <input
+                                        id={`rq-prompt-${q.id}`}
+                                        type="text"
+                                        value={q.prompt}
+                                        onChange={(e) =>
+                                          setFormQuestions((prev) =>
+                                            prev.map((item) =>
+                                              item.id === q.id ? { ...item, prompt: e.target.value } : item
+                                            )
+                                          )
+                                        }
+                                        placeholder={tr("Nội dung câu hỏi đọc hiểu (hỗ trợ 漢字[かんじ] và <u>gạch chân</u>)", "Reading question prompt...", "問題文...")}
+                                        className="w-full rounded-lg border border-shinme-border bg-white px-2.5 py-1.5 font-jp text-xs font-bold text-shinme-ink"
+                                      />
+                                      {q.prompt && (
+                                        <div className="rounded-lg bg-shinme-bg px-2.5 py-1 font-jp text-xs text-shinme-primary">
+                                          <FuriganaText text={q.prompt} />
+                                        </div>
+                                      )}
+
+                                      <div className="grid gap-2 sm:grid-cols-2">
+                                        {q.options.map((opt, optIdx) => {
+                                          const isRight = q.correctIndex === optIdx;
+                                          return (
+                                            <div
+                                              key={optIdx}
+                                              className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 ${
+                                                isRight
+                                                  ? "border-shinme-primary bg-emerald-50"
+                                                  : "border-shinme-border bg-white"
+                                              }`}
+                                            >
+                                              <input
+                                                type="radio"
+                                                name={`asg-correct-${q.id}`}
+                                                checked={isRight}
+                                                onChange={() =>
+                                                  setFormQuestions((prev) =>
+                                                    prev.map((item) =>
+                                                      item.id === q.id
+                                                        ? { ...item, correctIndex: optIdx }
+                                                        : item
+                                                    )
+                                                  )
+                                                }
+                                                className="accent-shinme-primary"
+                                              />
+                                              <span className="font-mono text-xs font-black text-shinme-primary">
+                                                {letters[optIdx]}
+                                              </span>
+                                              <input
+                                                type="text"
+                                                value={opt}
+                                                onChange={(e) =>
+                                                  setFormQuestions((prev) =>
+                                                    prev.map((item) => {
+                                                      if (item.id !== q.id) return item;
+                                                      const nextOpts = [...item.options] as [
+                                                        string,
+                                                        string,
+                                                        string,
+                                                        string,
+                                                      ];
+                                                      nextOpts[optIdx] = e.target.value;
+                                                      return { ...item, options: nextOpts };
+                                                    })
+                                                  )
+                                                }
+                                                className="min-w-0 flex-1 bg-transparent font-jp text-xs text-shinme-ink focus:outline-none"
+                                              />
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleAddQuestionToReadingBlock(block.id)}
+                                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-sky-300 bg-sky-50/50 py-2 text-xs font-extrabold text-sky-900 transition hover:bg-sky-100"
+                                >
+                                  <Plus className="size-3.5" />
+                                  {tr("Thêm câu hỏi cho bài đọc này", "Add Question to This Passage", "この本文に問題を追加")}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* QUIZ / PDF IMPORT SECTION FOR ASSIGNMENTS (1 PT PER QUESTION, NO MONDAI/SKILL) */}
                 <div className="sm:col-span-2 space-y-3 rounded-2xl border border-shinme-border bg-shinme-bg/60 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2315,8 +3141,10 @@ export default function AssignmentsPage() {
                         {formQuestions
                           .filter(
                             (q) =>
-                              !q.audioBlockId ||
-                              !formAudioBlocks.some((b) => b.id === q.audioBlockId)
+                              (!q.audioBlockId ||
+                                !formAudioBlocks.some((b) => b.id === q.audioBlockId)) &&
+                              (!q.passageGroupId ||
+                                !formReadingBlocks.some((b) => b.id === q.passageGroupId))
                           )
                           .map((q) => {
                           const qIdx = formQuestions.findIndex((x) => x.id === q.id);
