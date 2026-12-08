@@ -227,8 +227,6 @@ export default function TestsHubPage() {
               <option value="N4">JLPT N4</option>
               <option value="N3">JLPT N3</option>
               <option value="N2">JLPT N2</option>
-              <option value="N1">JLPT N1</option>
-              <option value="KAIWA">{tr("Giao tiếp Kaiwa", "Kaiwa Communication", "会話（Kaiwa）")}</option>
             </select>
           )}
         </div>

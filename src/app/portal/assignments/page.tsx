@@ -2372,8 +2372,6 @@ export default function AssignmentsPage() {
                     <option value="N4">N4</option>
                     <option value="N3">N3</option>
                     <option value="N2">N2</option>
-                    <option value="N1">N1</option>
-                    <option value="KAIWA">KAIWA</option>
                   </select>
                 </div>
 

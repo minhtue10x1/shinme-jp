@@ -1,7 +1,54 @@
-import { saveClass, saveTestDoc, saveAnnouncementDoc } from "@/lib/db/services";
+import {
+  getClasses,
+  deleteClass,
+  saveClass,
+  saveTestDoc,
+  saveAnnouncementDoc,
+} from "@/lib/db/services";
 import { MOCK_CLASSES, INITIAL_ANNOUNCEMENTS } from "@/lib/classroom-store";
 import { INITIAL_TESTS } from "@/lib/test-center-store";
 import type { ClassDoc, JLPTTestDoc, AnnouncementDoc } from "@/lib/db/schema";
+
+/**
+ * Resets the `classes` collection in Firestore to exactly 4 clean classes:
+ * 1 class per level (N5-01, N4-01, N3-01, N2-01).
+ */
+export async function resetClassesToN5N2(): Promise<ClassDoc[]> {
+  const existing = await getClasses();
+  const targetIds = new Set(MOCK_CLASSES.map((c) => c.id));
+
+  // Remove old/extra classes not in the 4 clean N5-N2 defaults
+  await Promise.all(
+    existing
+      .filter((c) => !targetIds.has(c.id))
+      .map((c) => deleteClass(c.id).catch(() => undefined))
+  );
+
+  const created: ClassDoc[] = [];
+  for (const c of MOCK_CLASSES) {
+    const classDoc: ClassDoc = {
+      id: c.id,
+      code: c.shortName,
+      name: c.name,
+      shortName: c.shortName,
+      level: c.level,
+      senseiId: c.senseiId,
+      senseiName: c.sensei,
+      schedule: c.schedule,
+      time: c.time,
+      room: c.room,
+      totalSessions: c.totalSessions,
+      completedSessions: c.completedSessions,
+      studentsCount: c.studentsCount,
+      currentLesson: c.currentLesson,
+      currentLessonJa: c.currentLessonJa,
+      createdAt: new Date().toISOString(),
+    };
+    await saveClass(classDoc);
+    created.push(classDoc);
+  }
+  return created;
+}
 
 /**
  * Seed all initial realistic Shinme data to Cloud Firestore
