@@ -38,7 +38,7 @@ export function ClassSelector() {
   const activeClassId = useSyncExternalStore(
     subscribeActiveClass,
     () => getActiveClassId(role),
-    () => "cls-n3-246"
+    () => "cls-n3-01"
   );
 
   // Student view: strictly locked to their assigned class (never show other classes)

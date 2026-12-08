@@ -1,3 +1,5 @@
+import { collection, doc, getDocs, updateDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 import {
   getClasses,
   deleteClass,
@@ -8,6 +10,78 @@ import {
 import { MOCK_CLASSES, INITIAL_ANNOUNCEMENTS } from "@/lib/classroom-store";
 import { INITIAL_TESTS } from "@/lib/test-center-store";
 import type { ClassDoc, JLPTTestDoc, AnnouncementDoc } from "@/lib/db/schema";
+
+const LEGACY_N3_ID = "cls-n3-246";
+const NEW_N3_ID = "cls-n3-01";
+const NEW_N3_NAME = "Lớp JLPT N3 — Trung cấp (N3-01)";
+const NEW_N3_SHORT = "N3-01";
+
+/**
+ * One-time silent migration for Admin: relinks all existing Firestore documents
+ * (tests, assignments, materials, announcements, users) that pointed to the
+ * legacy N3 class (`cls-n3-246`) over to the current N3 class (`cls-n3-01`).
+ */
+export async function migrateLegacyN3ClassData(): Promise<number> {
+  let updatedCount = 0;
+
+  const collectionsToMigrate: Array<{ name: string; classNameValue: string }> = [
+    { name: "tests", classNameValue: NEW_N3_NAME },
+    { name: "assignments", classNameValue: NEW_N3_SHORT },
+    { name: "materials", classNameValue: NEW_N3_SHORT },
+    { name: "announcements", classNameValue: NEW_N3_NAME },
+  ];
+
+  for (const col of collectionsToMigrate) {
+    try {
+      const snap = await getDocs(collection(db, col.name));
+      for (const d of snap.docs) {
+        const data = d.data() as { classId?: string; className?: string };
+        if (
+          data.classId === LEGACY_N3_ID ||
+          (data.className && data.className.includes("N3-Tối 246"))
+        ) {
+          await updateDoc(doc(db, col.name, d.id), {
+            classId: NEW_N3_ID,
+            className: col.classNameValue,
+          });
+          updatedCount++;
+        }
+      }
+    } catch (err) {
+      console.warn(`[migrateLegacyN3] Skipped ${col.name}:`, err);
+    }
+  }
+
+  // Also migrate users (`classId`, `className`, `taughtClassIds`)
+  try {
+    const usersSnap = await getDocs(collection(db, "users"));
+    for (const d of usersSnap.docs) {
+      const data = d.data() as {
+        classId?: string;
+        className?: string;
+        taughtClassIds?: string[];
+      };
+      const patch: Record<string, unknown> = {};
+      if (data.classId === LEGACY_N3_ID || data.className?.includes("N3-Tối 246")) {
+        patch.classId = NEW_N3_ID;
+        patch.className = NEW_N3_NAME;
+      }
+      if (Array.isArray(data.taughtClassIds) && data.taughtClassIds.includes(LEGACY_N3_ID)) {
+        patch.taughtClassIds = Array.from(
+          new Set(data.taughtClassIds.map((id) => (id === LEGACY_N3_ID ? NEW_N3_ID : id)))
+        );
+      }
+      if (Object.keys(patch).length > 0) {
+        await updateDoc(doc(db, "users", d.id), patch);
+        updatedCount++;
+      }
+    }
+  } catch (err) {
+    console.warn("[migrateLegacyN3] Skipped users:", err);
+  }
+
+  return updatedCount;
+}
 
 /**
  * Resets the `classes` collection in Firestore to exactly 4 clean classes:

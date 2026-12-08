@@ -141,7 +141,7 @@ export const MOCK_CLASSES: JapaneseClass[] = [
 ];
 
 export const MOCK_ROSTERS: Record<string, StudentRoster[]> = {
-  "cls-n3-246": [
+  "cls-n3-01": [
     {
       id: "std-01",
       code: "HV-202601",
@@ -272,8 +272,8 @@ export const MOCK_ROSTERS: Record<string, StudentRoster[]> = {
 export const INITIAL_ANNOUNCEMENTS: ClassAnnouncement[] = [
   {
     id: "ann-01",
-    classId: "cls-n3-246",
-    className: "N3-Tối 246 (Sensei Tanaka)",
+    classId: "cls-n3-01",
+    className: "Lớp JLPT N3 — Trung cấp (N3-01)",
     title: "[QUAN TRỌNG] Hoàn thành Đề thi thử JLPT N3 Đợt 1 trước 23:59 Chủ Nhật",
     titleJa: "N3 模擬試験[もぎしけん]の提出[ていしゅつ]について",
     content:
@@ -286,8 +286,8 @@ export const INITIAL_ANNOUNCEMENTS: ClassAnnouncement[] = [
   },
   {
     id: "ann-02",
-    classId: "cls-n3-246",
-    className: "N3-Tối 246 (Sensei Tanaka)",
+    classId: "cls-n3-01",
+    className: "Lớp JLPT N3 — Trung cấp (N3-01)",
     title: "Tài liệu nghe Audio Choukai Bài 26 đã được cập nhật vào Kho",
     titleJa: "第26課[だいにじゅうろっか] 聴解[ちょうかい]ファイル追加[ついか]",
     content:
@@ -330,8 +330,8 @@ export const INITIAL_ANNOUNCEMENTS: ClassAnnouncement[] = [
 export const INITIAL_RESOURCES: ClassResource[] = [
   {
     id: "res-01",
-    classId: "cls-n3-246",
-    className: "N3-Tối 246 (Sensei Tanaka)",
+    classId: "cls-n3-01",
+    className: "Lớp JLPT N3 — Trung cấp (N3-01)",
     title: "Soumatome N3 — Tổng hợp 120 mẫu ngữ pháp then chốt kèm ví dụ",
     titleJa: "総まとめN3 文法[ぶんぽう]まとめ",
     category: "Bunpou",
@@ -347,8 +347,8 @@ export const INITIAL_RESOURCES: ClassResource[] = [
   },
   {
     id: "res-02",
-    classId: "cls-n3-246",
-    className: "N3-Tối 246 (Sensei Tanaka)",
+    classId: "cls-n3-01",
+    className: "Lớp JLPT N3 — Trung cấp (N3-01)",
     title: "Audio Choukai Bài 26: Hội thoại phỏng vấn & đàm thoại công sở",
     titleJa: "第26課 聴解[ちょうかい]音声[おんせい]",
     category: "Choukai",
@@ -363,8 +363,8 @@ export const INITIAL_RESOURCES: ClassResource[] = [
   },
   {
     id: "res-03",
-    classId: "cls-n3-246",
-    className: "N3-Tối 246 (Sensei Tanaka)",
+    classId: "cls-n3-01",
+    className: "Lớp JLPT N3 — Trung cấp (N3-01)",
     title: "Bảng 150 chữ Kanji N3 có tần suất xuất hiện cao nhất trong đề thi",
     titleJa: "重要[じゅうよう]漢字[かんじ]150",
     category: "Goi",
@@ -380,8 +380,8 @@ export const INITIAL_RESOURCES: ClassResource[] = [
   },
   {
     id: "res-04",
-    classId: "cls-n3-246",
-    className: "N3-Tối 246 (Sensei Tanaka)",
+    classId: "cls-n3-01",
+    className: "Lớp JLPT N3 — Trung cấp (N3-01)",
     title: "Chiến lược làm bài Đọc hiểu Dokkai N3: Đoạn văn vừa & dài",
     titleJa: "読解[どっかい]の解き方[ときかた]コツ",
     category: "Dokkai",
@@ -397,8 +397,8 @@ export const INITIAL_RESOURCES: ClassResource[] = [
   },
   {
     id: "res-05",
-    classId: "cls-n3-246",
-    className: "N3-Tối 246 (Sensei Tanaka)",
+    classId: "cls-n3-01",
+    className: "Lớp JLPT N3 — Trung cấp (N3-01)",
     title: "Giáo trình Minna no Nihongo Trung Cấp 1 (Chukyu I) — Bản dịch VI",
     titleJa: "みんなの日本語[にほんご] 中級[ちゅうきゅう]I",
     category: "PDF",
@@ -562,13 +562,17 @@ export function deleteResource(id: string) {
 }
 
 export function getActiveClassId(role: string): string {
-  if (typeof window === "undefined") return "cls-n3-246";
-  // Student is strictly locked to their assigned class: N3-Tối 246
-  if (role === "student") return "cls-n3-246";
+  if (typeof window === "undefined") return "cls-n3-01";
+  if (role === "student") return "cls-n3-01";
   try {
-    return window.localStorage.getItem(ACTIVE_CLASS_KEY) || "cls-n3-246";
+    const saved = window.localStorage.getItem(ACTIVE_CLASS_KEY);
+    if (saved === "cls-n3-246") {
+      window.localStorage.setItem(ACTIVE_CLASS_KEY, "cls-n3-01");
+      return "cls-n3-01";
+    }
+    return saved || "cls-n3-01";
   } catch {
-    return "cls-n3-246";
+    return "cls-n3-01";
   }
 }
 

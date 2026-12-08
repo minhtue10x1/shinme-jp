@@ -216,7 +216,7 @@ export default function UsersManagementPage() {
     setTeacherUser(targetUser);
     // Preselect classes where this user is already sensei, or empty
     const currentTaught = classes.filter((c) => c.senseiId === targetUser.uid).map((c) => c.id);
-    setTeacherSelectedClassIds(currentTaught.length > 0 ? currentTaught : [classes[0]?.id || "cls-n3-246"]);
+    setTeacherSelectedClassIds(currentTaught.length > 0 ? currentTaught : [classes[0]?.id || "cls-n3-01"]);
   };
 
   // Toggle class selection for teacher

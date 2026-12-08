@@ -372,7 +372,7 @@ function SenseiDashboard() {
   const activeClassId = useSyncExternalStore(
     subscribeActiveClass,
     () => getActiveClassId(role),
-    () => "cls-n3-246"
+    () => "cls-n3-01"
   );
 
   const [classes, setClasses] = useState<ClassDoc[]>([]);
@@ -392,7 +392,7 @@ function SenseiDashboard() {
   const currentClass =
     classes.find((c) => c.id === activeClassId) ||
     classes[0] || {
-      id: "cls-n3-246",
+      id: "cls-n3-01",
       shortName: "Lớp học",
       name: "Lớp học Shinme",
       completedSessions: 0,
@@ -403,7 +403,7 @@ function SenseiDashboard() {
   const classStudents = users.filter(
     (u) =>
       u.role === "student" &&
-      (u.classId === activeClassId || (!u.classId && activeClassId === "cls-n3-246"))
+      (u.classId === activeClassId || (!u.classId && activeClassId === "cls-n3-01"))
   );
 
   return (

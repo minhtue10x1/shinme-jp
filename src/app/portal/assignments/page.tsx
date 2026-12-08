@@ -152,7 +152,7 @@ export default function AssignmentsPage() {
   const [formCode, setFormCode] = useState("");
   const [formTitle, setFormTitle] = useState("");
   const [formTitleJa, setFormTitleJa] = useState("");
-  const [formClassId, setFormClassId] = useState("cls-n3-246");
+  const [formClassId, setFormClassId] = useState("cls-n3-01");
   const [formLevel, setFormLevel] = useState<"N5" | "N4" | "N3" | "N2" | "N1" | "KAIWA">("N3");
   const [formType, setFormType] = useState<"Kanji" | "Ngữ pháp" | "Đọc hiểu" | "Nghe hiểu" | "Kaiwa" | "Tổng hợp">("Ngữ pháp");
   const [formDueDate, setFormDueDate] = useState("2026-11-30");

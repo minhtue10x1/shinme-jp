@@ -234,7 +234,7 @@ function SenseiTestCreateContent() {
     "N3 実力[じつりょく] 確認[かくにん]テスト"
   );
   const [code, setCode] = useState("N3-TEST-03");
-  const [classId, setClassId] = useState("cls-n3-246");
+  const [classId, setClassId] = useState("cls-n3-01");
   const [sectionTimers, setSectionTimers] = useState<ExamSectionTimers>(() =>
     getOfficialTimersForLevel("N3")
   );

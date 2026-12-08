@@ -40,7 +40,7 @@ export function AnnouncementFeed() {
   const activeClassId = useSyncExternalStore(
     subscribeActiveClass,
     () => getActiveClassId(role),
-    () => "cls-n3-246"
+    () => "cls-n3-01"
   );
 
   const [announcements, setAnnouncements] = useState<AnnouncementDoc[]>([]);

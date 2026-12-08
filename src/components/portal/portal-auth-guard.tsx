@@ -7,6 +7,7 @@ import { Loader2, Lock, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useRole, type RoleId } from "@/lib/role-context";
 import { useTranslation } from "@/lib/i18n/context";
+import { migrateLegacyN3ClassData } from "@/lib/db/seed";
 
 function isRouteAllowed(pathname: string, role: RoleId): boolean {
   // Admin-only routes
@@ -33,7 +34,7 @@ function isRouteAllowed(pathname: string, role: RoleId): boolean {
  */
 export function PortalAuthGuard({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const { firebaseUser, isLoadingAuth } = useRole();
+  const { firebaseUser, isLoadingAuth, role } = useRole();
   const { lang } = useTranslation();
 
   useEffect(() => {
@@ -41,6 +42,19 @@ export function PortalAuthGuard({ children }: { children: ReactNode }) {
       router.replace("/login");
     }
   }, [isLoadingAuth, firebaseUser, router]);
+
+  // One-time silent Admin migration: relink legacy cls-n3-246 records to cls-n3-01
+  useEffect(() => {
+    if (isLoadingAuth || !firebaseUser || role !== "admin") return;
+    if (typeof window === "undefined") return;
+    const key = "shinme_migrated_n3_246_to_01";
+    if (window.localStorage.getItem(key)) return;
+    window.localStorage.setItem(key, "1");
+    migrateLegacyN3ClassData().catch((err) => {
+      console.warn("[PortalAuthGuard] Legacy N3 migration skipped:", err);
+      window.localStorage.removeItem(key);
+    });
+  }, [isLoadingAuth, firebaseUser, role]);
 
   if (isLoadingAuth) {
     return (

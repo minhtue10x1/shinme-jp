@@ -19,7 +19,7 @@ export function StudentRosterList() {
   const activeClassId = useSyncExternalStore(
     subscribeActiveClass,
     () => getActiveClassId(role),
-    () => "cls-n3-246"
+    () => "cls-n3-01"
   );
 
   const [classes, setClasses] = useState<ClassDoc[]>([]);
@@ -45,7 +45,7 @@ export function StudentRosterList() {
 
   const currentClass =
     classes.find((c) => c.id === activeClassId) || classes[0] || {
-      id: "cls-n3-246",
+      id: "cls-n3-01",
       shortName: "Lớp học",
     };
 
@@ -53,7 +53,7 @@ export function StudentRosterList() {
   const classStudents = users.filter(
     (u) =>
       u.role === "student" &&
-      (u.classId === activeClassId || (!u.classId && activeClassId === "cls-n3-246"))
+      (u.classId === activeClassId || (!u.classId && activeClassId === "cls-n3-01"))
   );
 
   // Search filter
